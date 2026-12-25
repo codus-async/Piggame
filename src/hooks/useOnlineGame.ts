@@ -126,7 +126,7 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
   const pingSentAtRef = useRef<number | null>(null);
   const pingWatchdogRef = useRef<number | null>(null);
   const sendPingRef = useRef<(() => void) | null>(null);
-  const optimisticRollEventSeqRef = useRef<number | null>(null);
+  const optimisticEventRef = useRef<{ seq: number; type: 'roll' | 'hold' } | null>(null);
   const seenEventSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -238,11 +238,14 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
                 : snapshot.match.eventSeq > pending.eventSeqAtSend;
             if (finished) {
               if (
-                pending.kind === 'roll' &&
+                (pending.kind === 'roll' || pending.kind === 'hold') &&
                 snapshot.match.eventSeq > pending.eventSeqAtSend
               ) {
-                // The roll sound already played when the action was sent.
-                optimisticRollEventSeqRef.current = snapshot.match.eventSeq;
+                // The roll/hold sound already played when the action was sent.
+                optimisticEventRef.current = {
+                  seq: snapshot.match.eventSeq,
+                  type: pending.kind,
+                };
               }
               clearPending();
             }
@@ -551,7 +554,16 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
         return;
       }
       // Immediate audio feedback while the authoritative result is in flight.
-      if (kind === 'roll') sfx.roll();
+      const actingSeat = current.seat;
+      if (actingSeat === current.snapshot.match.activeSeat) {
+        if (kind === 'roll') sfx.roll();
+        else if (
+          kind === 'hold' &&
+          current.snapshot.match.players[actingSeat].current > 0
+        ) {
+          sfx.hold();
+        }
+      }
       setState(previous => ({ ...previous, pending: true, pendingKind }));
       if (pendingTimeoutRef.current !== null) window.clearTimeout(pendingTimeoutRef.current);
       pendingTimeoutRef.current = window.setTimeout(() => {
@@ -594,10 +606,13 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
     if (seq > seenEventSeqRef.current) {
       seenEventSeqRef.current = seq;
       const event = snapshot.match.lastEvent;
-      const skipOptimisticRollSound =
-        event?.type === 'roll' && optimisticRollEventSeqRef.current === seq;
-      optimisticRollEventSeqRef.current = null;
-      if (event && !skipOptimisticRollSound) {
+      const optimistic = optimisticEventRef.current;
+      const skipOptimisticSound =
+        optimistic !== null &&
+        optimistic.seq === seq &&
+        event?.type === optimistic.type;
+      optimisticEventRef.current = null;
+      if (event && !skipOptimisticSound) {
         emitGameEventFeedback(event, 'online');
       }
     } else if (seq < seenEventSeqRef.current) {
