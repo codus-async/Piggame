@@ -236,6 +236,48 @@ describe('Worker API', () => {
     const missingApi = await SELF.fetch(`${ORIGIN}/api/nope`);
     expect(missingApi.status).toBe(404);
   });
+
+  it('allows the configured frontend origins through CORS and preflight', async () => {
+    const allowedOrigin = 'https://piggame-bice.vercel.app';
+    const preflight = await SELF.fetch(`${ORIGIN}/api/rooms`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: allowedOrigin,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe(allowedOrigin);
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('POST');
+    expect(preflight.headers.get('access-control-allow-headers')).toContain('content-type');
+    expect(preflight.headers.get('vary')).toContain('Origin');
+
+    const created = await SELF.fetch(`${ORIGIN}/api/rooms`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Origin: allowedOrigin },
+      body: JSON.stringify({
+        guestId: GUEST_A,
+        name: 'Ada',
+        config: DEFAULT_CONFIG,
+      }),
+    });
+    expect(created.status).toBe(201);
+    expect(created.headers.get('access-control-allow-origin')).toBe(allowedOrigin);
+
+    const blocked = await SELF.fetch(`${ORIGIN}/api/health`, {
+      headers: { Origin: 'https://evil.example' },
+    });
+    expect(blocked.status).toBe(200);
+    expect(blocked.headers.get('access-control-allow-origin')).toBeNull();
+
+    const blockedPreflight = await SELF.fetch(`${ORIGIN}/api/rooms`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example' },
+    });
+    expect(blockedPreflight.status).toBe(204);
+    expect(blockedPreflight.headers.get('access-control-allow-origin')).toBeNull();
+  });
 });
 
 describe('authoritative room flow', () => {

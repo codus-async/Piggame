@@ -57,6 +57,15 @@ When using `npm run dev` on `:5173`, Vite proxies `/api` (HTTP + WebSocket) to a
 
 `wrangler.jsonc` configures the Worker, the `dist/` static assets with SPA fallback, and the `ROOMS` SQLite Durable Object binding. No secrets or extra bindings are required.
 
+### Frontend on Vercel (separate origins)
+
+The frontend defaults to same-origin `/api` calls. To keep the frontend on Vercel and run only the Worker on Cloudflare:
+
+1. Deploy the Worker with `npm run deploy` and note its URL, e.g. `https://pig-game.<your-subdomain>.workers.dev`.
+2. In the Vercel project, add the build-time environment variable `VITE_API_BASE_URL` set to that Worker URL (for Production, and Preview if desired), then redeploy the frontend. Vite bakes this into the bundle; `roomSocketUrl` automatically uses `wss://`.
+3. In `wrangler.jsonc`, make sure `vars.ALLOWED_ORIGINS` includes the Vercel origin(s), for example `https://piggame-bice.vercel.app` (comma-separated; localhost origins are already listed for local development). Redeploy the Worker after changing it. Use `*` to allow any origin (the API is anonymous and does not use cookies).
+4. Invite links are generated from the current page URL, so on Vercel they point back to the Vercel frontend while API and WebSocket traffic go to the Worker.
+
 ## Architecture
 
 ```text

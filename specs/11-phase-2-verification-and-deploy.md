@@ -56,6 +56,15 @@ Prove the full offline + online application is type-safe, tested, buildable, run
 4. Open the deployed `*.workers.dev` URL (or custom domain), create a room, and verify a second device/tab can join over `wss://`.
 5. If the Worker name is changed, update `name` in `wrangler.jsonc`; room codes and Durable Object ids are scoped to that Worker.
 
+### Separate frontend on Vercel
+
+The repository's Vercel frontend (`https://piggame-bice.vercel.app`) can use a Cloudflare-hosted Worker instead of the Worker's bundled assets:
+
+1. Deploy the Worker (`npm run deploy`) and record its `https://...workers.dev` URL.
+2. Set `VITE_API_BASE_URL` to that URL in Vercel's environment variables and redeploy the frontend. Without this variable the frontend calls its own origin (`/api/rooms`), which returns 404/502 on Vercel.
+3. Keep `ALLOWED_ORIGINS` in `wrangler.jsonc` in sync with the Vercel origin(s). It currently contains `https://piggame-bice.vercel.app` plus the local Vite origins. The Worker handles CORS preflight (`OPTIONS`) and echoes the allowed origin on API responses; WebSocket upgrades work cross-origin without CORS headers.
+4. Verify from the Vercel URL: create a room, join from a second browser, and confirm the WebSocket URL is `wss://<worker-host>/api/rooms/<CODE>/socket` with no CORS errors in the console.
+
 ## Notes
 
 - The installed Wrangler prints an advisory banner recommending Cloudflare's `cf` CLI; the project scripts intentionally continue to use Wrangler, which is already configured and does not require switching CLIs.

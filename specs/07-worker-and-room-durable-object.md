@@ -9,6 +9,7 @@ Serve the built React app and a live multiplayer API from one Cloudflare Worker,
 - `name: "pig-game"`, `main: "worker/index.ts"`, `compatibility_date: "2026-12-17"`.
 - Static assets: `directory: "./dist"`, `not_found_handling: "single-page-application"`, `run_worker_first: ["/api/*"]` so client routes fall back to `index.html` while API and WebSocket traffic always reaches the Worker.
 - Durable Object binding `ROOMS` → `RoomDurableObject`, migration `v1` with `new_sqlite_classes: ["RoomDurableObject"]` (SQLite storage backend).
+- `ALLOWED_ORIGINS` var: comma-separated list of browser origins allowed to call `/api/*` cross-origin (for example a Vercel frontend). The Worker answers `OPTIONS` preflights with `204` and adds `Access-Control-Allow-Origin` / `Vary: Origin` to allowed origins; `*` allows any origin. WebSocket upgrades are not subject to CORS.
 - `observability.enabled: true`.
 - Local development uses `wrangler dev --port 8787`; the Vite dev server proxies `/api` (HTTP and WebSocket) to `http://127.0.0.1:8787`.
 

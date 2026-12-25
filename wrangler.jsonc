@@ -3,6 +3,9 @@
   "name": "pig-game",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-17",
+  "vars": {
+    "ALLOWED_ORIGINS": "https://piggame-bice.vercel.app,http://localhost:5173,http://127.0.0.1:5173"
+  },
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",

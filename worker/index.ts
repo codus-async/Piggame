@@ -11,6 +11,51 @@ export { RoomDurableObject };
 const CODE_ATTEMPTS = 8;
 const MAX_CREATE_BODY_BYTES = 4096;
 
+interface WorkerEnv extends Env {
+  ALLOWED_ORIGINS?: string;
+}
+
+function allowedOrigins(env: WorkerEnv): string[] {
+  return (env.ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map(origin => origin.trim())
+    .filter(Boolean);
+}
+
+function corsOriginFor(request: Request, env: WorkerEnv): string | null {
+  const origin = request.headers.get('Origin');
+  if (!origin) return null;
+  const allowed = allowedOrigins(env);
+  if (allowed.includes('*') || allowed.includes(origin)) return origin;
+  return null;
+}
+
+function withCors(response: Response, request: Request, env: WorkerEnv): Response {
+  const origin = corsOriginFor(request, env);
+  if (!origin) return response;
+  const headers = new Headers(response.headers);
+  headers.set('Access-Control-Allow-Origin', origin);
+  headers.set('Vary', 'Origin');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function preflight(request: Request, env: WorkerEnv): Response {
+  const origin = corsOriginFor(request, env);
+  const headers = new Headers({ 'cache-control': 'no-store' });
+  if (origin) {
+    headers.set('Access-Control-Allow-Origin', origin);
+    headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    headers.set('Access-Control-Allow-Headers', 'content-type');
+    headers.set('Access-Control-Max-Age', '86400');
+    headers.set('Vary', 'Origin');
+  }
+  return new Response(null, { status: 204, headers });
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -42,7 +87,7 @@ async function readJsonBody(request: Request): Promise<unknown> {
   }
 }
 
-async function handleCreateRoom(request: Request, env: Env): Promise<Response> {
+async function handleCreateRoom(request: Request, env: WorkerEnv): Promise<Response> {
   const parsed = parseCreateRoomRequest(await readJsonBody(request));
   if (!parsed) {
     return json({ error: 'Invalid room request. Check your name and game settings.' }, 400);
@@ -76,7 +121,11 @@ async function handleCreateRoom(request: Request, env: Env): Promise<Response> {
   return json({ error: 'Could not allocate a room code. Please try again.' }, 503);
 }
 
-async function handleRoomSocket(request: Request, env: Env, rawCode: string): Promise<Response> {
+async function handleRoomSocket(
+  request: Request,
+  env: WorkerEnv,
+  rawCode: string,
+): Promise<Response> {
   const code = normalizeRoomCode(decodeURIComponent(rawCode));
   if (!code) {
     return json({ error: 'That room code is not valid.' }, 400);
@@ -92,25 +141,38 @@ async function handleRoomSocket(request: Request, env: Env, rawCode: string): Pr
   }
 }
 
+async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
+  const url = new URL(request.url);
+
+  if (request.method === 'OPTIONS') {
+    return preflight(request, env);
+  }
+
+  if (url.pathname === '/api/health' && request.method === 'GET') {
+    return json({ ok: true, service: 'pig-game', now: Date.now() });
+  }
+
+  if (url.pathname === '/api/rooms' && request.method === 'POST') {
+    return handleCreateRoom(request, env);
+  }
+
+  const socketMatch = /^\/api\/rooms\/([^/]+)\/socket$/.exec(url.pathname);
+  if (socketMatch && request.method === 'GET') {
+    return handleRoomSocket(request, env, socketMatch[1]);
+  }
+
+  return json({ error: 'Not found.' }, 404);
+}
+
 const worker = {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
-
-    if (url.pathname === '/api/health' && request.method === 'GET') {
-      return json({ ok: true, service: 'pig-game', now: Date.now() });
+    const response = await handleApi(request, env);
+    if (url.pathname.startsWith('/api/') && response.status !== 101) {
+      return withCors(response, request, env);
     }
-
-    if (url.pathname === '/api/rooms' && request.method === 'POST') {
-      return handleCreateRoom(request, env);
-    }
-
-    const socketMatch = /^\/api\/rooms\/([^/]+)\/socket$/.exec(url.pathname);
-    if (socketMatch && request.method === 'GET') {
-      return handleRoomSocket(request, env, socketMatch[1]);
-    }
-
-    return json({ error: 'Not found.' }, 404);
+    return response;
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<WorkerEnv>;
 
 export default worker;

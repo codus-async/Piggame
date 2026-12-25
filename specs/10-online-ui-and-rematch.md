@@ -17,6 +17,7 @@ Expose live multiplayer through the existing minimal Pig interface without addin
 ## Share links and clipboard
 
 - `buildRoomUrl(code, freshGuest)` builds an absolute `?room=CODE` URL (with `new=1` for a fresh guest identity).
+- API and WebSocket endpoints come from `buildRoomApiUrl` / `buildRoomSocketUrl` in `src/lib/online/endpoints.ts`. When `VITE_API_BASE_URL` is set at build time (for example `https://pig-game.<subdomain>.workers.dev` for a Vercel-hosted frontend), room creation posts to `<base>/api/rooms` and sockets connect to `wss://<worker>/api/rooms/:code/socket`; otherwise both use the page's own origin. The Worker must list the frontend origin in `ALLOWED_ORIGINS`.
 - `copyText` prefers the Clipboard API in secure contexts and falls back to a hidden textarea + `execCommand('copy')`; failure shows a toast asking the user to copy manually.
 - Copy buttons briefly switch to "Copied" with a check icon.
 

@@ -1,4 +1,5 @@
 import type { CreateRoomRequest, RoomSnapshot } from '@shared/protocol';
+import { buildRoomApiUrl, buildRoomSocketUrl } from './endpoints';
 
 export class RoomApiError extends Error {
   readonly status: number;
@@ -16,7 +17,7 @@ export async function createRoomRequest(
 ): Promise<{ code: string }> {
   let response: Response;
   try {
-    response = await fetch('/api/rooms', {
+    response = await fetch(buildRoomApiUrl(import.meta.env.VITE_API_BASE_URL), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -61,8 +62,7 @@ export async function createRoomRequest(
 }
 
 export function roomSocketUrl(code: string): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}/api/rooms/${encodeURIComponent(code)}/socket`;
+  return buildRoomSocketUrl(import.meta.env.VITE_API_BASE_URL, code, window.location);
 }
 
 export function createRequestId(): string {
