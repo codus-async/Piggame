@@ -3,8 +3,8 @@ import {
   LOCAL_STATE_VERSION,
   createInitialLocalState,
   localGameReducer,
-} from '@/lib/localGame';
-import { loadLocalState, saveLocalState } from '@/lib/storage';
+} from '../../src/lib/localGame';
+import { loadLocalState, saveLocalState } from '../../src/lib/storage';
 
 interface Store {
   getItem(key: string): string | null;

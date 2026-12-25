@@ -28,6 +28,19 @@ const LEGACY_V1_STATS_KEY = 'pig-stats';
 const ACCENTS: Accent[] = ['rose', 'zinc', 'blue', 'emerald'];
 const DIFFICULTIES: AiDifficulty[] = ['easy', 'medium', 'hard'];
 
+interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+function getStorage(): StorageLike | null {
+  try {
+    return (globalThis as unknown as { localStorage?: StorageLike }).localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -271,8 +284,10 @@ function migrateV3(raw: Record<string, unknown>, now: number): LocalState {
 }
 
 function migrateOlderLifetime(state: LocalState): LocalState {
+  const storage = getStorage();
+  if (!storage) return state;
   try {
-    const v2Raw = localStorage.getItem(LEGACY_V2_KEY);
+    const v2Raw = storage.getItem(LEGACY_V2_KEY);
     if (v2Raw) {
       const v2 = JSON.parse(v2Raw) as unknown;
       if (isObject(v2)) {
@@ -291,7 +306,7 @@ function migrateOlderLifetime(state: LocalState): LocalState {
         return state;
       }
     }
-    const v1Raw = localStorage.getItem(LEGACY_V1_STATS_KEY);
+    const v1Raw = storage.getItem(LEGACY_V1_STATS_KEY);
     if (v1Raw) {
       const v1 = JSON.parse(v1Raw) as unknown;
       if (isObject(v1)) {
@@ -306,14 +321,15 @@ function migrateOlderLifetime(state: LocalState): LocalState {
 }
 
 export function loadLocalState(now = Date.now()): LocalState {
+  const storage = getStorage();
   try {
-    const currentRaw = localStorage.getItem(STORAGE_KEY);
+    const currentRaw = storage?.getItem(STORAGE_KEY) ?? null;
     if (currentRaw) {
       const parsed = JSON.parse(currentRaw) as unknown;
       if (isHydratableV4(parsed)) return hydrateV4(parsed);
     }
 
-    const v3Raw = localStorage.getItem(LEGACY_V3_KEY);
+    const v3Raw = storage?.getItem(LEGACY_V3_KEY) ?? null;
     if (v3Raw) {
       const parsed = JSON.parse(v3Raw) as unknown;
       if (isObject(parsed) && Array.isArray(parsed.scores) && parsed.scores.length === 2) {
@@ -328,8 +344,10 @@ export function loadLocalState(now = Date.now()): LocalState {
 }
 
 export function saveLocalState(state: LocalState): void {
+  const storage = getStorage();
+  if (!storage) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    storage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Storage can be unavailable (private mode, quota); the in-memory game continues.
   }

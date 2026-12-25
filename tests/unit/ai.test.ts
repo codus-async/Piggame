@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseAiAction } from '@/lib/ai';
+import { chooseAiAction } from '../../src/lib/ai';
 import { createMatch } from '@shared/engine';
 import { DEFAULT_CONFIG, type AiDifficulty, type GameConfig, type MatchState } from '@shared/types';
 

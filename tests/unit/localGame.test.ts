@@ -4,7 +4,7 @@ import {
   createInitialLocalState,
   localGameReducer,
   type LocalState,
-} from '@/lib/localGame';
+} from '../../src/lib/localGame';
 
 const NOW = 1_700_000_000_000;
 
