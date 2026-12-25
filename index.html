@@ -9,9 +9,35 @@
 </head>
 <body>
   <main>
+    <!-- Top control bar -->
+    <div class="top-bar">
+      <label class="setting">
+        <span>Win at</span>
+        <select id="win-score">
+          <option value="50">50</option>
+          <option value="100" selected>100</option>
+          <option value="200">200</option>
+        </select>
+      </label>
+      <label class="setting">
+        <input type="checkbox" id="two-dice" />
+        <span>2 dice</span>
+      </label>
+      <label class="setting">
+        <input type="checkbox" id="vs-ai" />
+        <span>vs AI</span>
+      </label>
+      <label class="setting">
+        <input type="checkbox" id="timer-toggle" />
+        <span>Timer</span>
+      </label>
+      <button class="icon-btn" id="mute-btn" title="Mute">🔊</button>
+    </div>
+
     <section class="player player--0 player--active">
       <h2 class="name" id="name--0">Player 1</h2>
-      <p class="score" id="score--0">43</p>
+      <p class="stats" id="stats--0">Wins: 0</p>
+      <p class="score" id="score--0">0</p>
       <div class="current">
         <p class="current-label">Current</p>
         <p class="current-score" id="current--0">0</p>
@@ -19,17 +45,32 @@
     </section>
     <section class="player player--1">
       <h2 class="name" id="name--1">Player 2</h2>
-      <p class="score" id="score--1">24</p>
+      <p class="stats" id="stats--1">Wins: 0</p>
+      <p class="score" id="score--1">0</p>
       <div class="current">
         <p class="current-label">Current</p>
         <p class="current-score" id="current--1">0</p>
       </div>
     </section>
 
-    <img src="dice-5.png" alt="Playing dice" class="dice" />
-    <button class="btn btn--new">🔄 New game</button>
-    <button class="btn btn--roll">🎲 Roll dice</button>
-    <button class="btn btn--hold">📥 Hold</button>
+    <img src="dice-5.png" alt="Playing dice" class="dice" id="dice-1" />
+    <img src="dice-5.png" alt="Playing dice" class="dice dice--second hidden" id="dice-2" />
+
+    <button class="btn btn--new" id="btn-new">🔄 New game</button>
+    <button class="btn btn--roll" id="btn-roll">🎲 Roll dice</button>
+    <button class="btn btn--hold" id="btn-hold">📥 Hold</button>
+    <button class="btn btn--undo hidden" id="btn-undo">↩ Undo</button>
+
+    <div class="timer hidden" id="timer">⏱ 30</div>
+
+    <!-- Winner overlay -->
+    <div class="overlay hidden" id="overlay">
+      <div class="overlay-card">
+        <h2 id="overlay-title">Player 1 wins!</h2>
+        <p id="overlay-sub">Final score: 100 – 84</p>
+        <button class="btn" id="btn-play-again">Play again</button>
+      </div>
+    </div>
   </main>
   <script src="script.js"></script>
 </body>
