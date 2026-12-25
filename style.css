@@ -20,6 +20,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 1.5rem;
 }
 
 /* LAYOUT */
@@ -66,9 +67,11 @@ main {
 .player--active {
   background-color: rgba(255, 255, 255, 0.4);
 }
+
 .player--active .name {
   font-weight: 700;
 }
+
 .player--active .score {
   font-weight: 400;
 }
@@ -113,14 +116,13 @@ main {
   cursor: pointer;
   font-weight: 400;
   transition: all 0.2s;
-
   background-color: white;
   background-color: rgba(255, 255, 255, 0.6);
   backdrop-filter: blur(10px);
-
   padding: 0.7rem 2.5rem;
   border-radius: 50rem;
   box-shadow: 0 1.75rem 3.5rem rgba(0, 0, 0, 0.1);
+  white-space: nowrap;
 }
 
 .btn::first-letter {
@@ -132,9 +134,11 @@ main {
 .btn--new {
   top: 4rem;
 }
+
 .btn--roll {
   top: 39.3rem;
 }
+
 .btn--hold {
   top: 46.1rem;
 }
@@ -168,4 +172,246 @@ main {
 
 .hidden {
   display: none;
+}
+
+/* ---------- RESPONSIVE BREAKPOINTS ---------- */
+
+/* Tablet / small desktop */
+@media (max-width: 900px) {
+  main {
+    width: 90vw;
+    height: 55rem;
+  }
+
+  .player {
+    padding: 6rem 3rem;
+  }
+
+  .name {
+    font-size: 3.2rem;
+  }
+
+  .score {
+    font-size: 6rem;
+  }
+
+  .current {
+    width: 80%;
+    padding: 1.5rem;
+  }
+
+  .current-score {
+    font-size: 2.8rem;
+  }
+
+  .dice {
+    height: 8rem;
+    top: 13rem;
+  }
+
+  .btn {
+    font-size: 1.6rem;
+    padding: 0.6rem 2rem;
+  }
+
+  .btn--roll {
+    top: 34rem;
+  }
+
+  .btn--hold {
+    top: 40rem;
+  }
+}
+
+/* Mobile portrait (<= 600px) */
+@media (max-width: 600px) {
+  html {
+    font-size: 55%;
+  }
+
+  body {
+    padding: 0.8rem;
+    height: 100vh;
+    align-items: stretch;
+  }
+
+  main {
+    width: 100%;
+    height: 100%;
+    min-height: 500px;
+    flex-direction: column;
+    border-radius: 0;
+    box-shadow: none;
+    background-color: rgba(255, 255, 255, 0.25);
+    backdrop-filter: blur(100px);
+  }
+
+  .player {
+    flex: 1;
+    padding: 1.5rem 1rem;
+    justify-content: space-between;
+    min-height: 0;
+  }
+
+  .player:first-child {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+  }
+
+  .name {
+    font-size: 2.4rem;
+    margin-bottom: 0.5rem;
+    letter-spacing: 0.5px;
+  }
+
+  .score {
+    font-size: 4.5rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .current {
+    width: 60%;
+    padding: 1rem 1.5rem;
+    border-radius: 7px;
+  }
+
+  .current-label {
+    font-size: 1.3rem;
+    margin-bottom: 0.4rem;
+  }
+
+  .current-score {
+    font-size: 2.4rem;
+  }
+
+  /* Buttons repositioned as a vertical stack below players */
+  .btn {
+    font-size: 1.4rem;
+    padding: 0.6rem 1.8rem;
+    white-space: nowrap;
+  }
+
+  .btn::first-letter {
+    font-size: 1.8rem;
+    margin-right: 0.4rem;
+  }
+
+  .btn--new {
+    top: 2.2rem;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .btn--roll {
+    top: auto;
+    bottom: 11rem;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .btn--hold {
+    top: auto;
+    bottom: 5rem;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .btn:active {
+    transform: translate(-50%, 2px);
+  }
+
+  .dice {
+    height: 5.5rem;
+    top: 24rem; /* falls between the two player sections */
+    left: 50%;
+    transform: translateX(-50%);
+    box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.2);
+  }
+
+  .player--winner .name {
+    color: #e66b8c;
+  }
+}
+
+/* Extra small devices */
+@media (max-width: 380px) {
+  .name {
+    font-size: 2rem;
+  }
+
+  .score {
+    font-size: 3.8rem;
+  }
+
+  .current {
+    width: 75%;
+  }
+
+  .current-score {
+    font-size: 2rem;
+  }
+
+  .btn {
+    font-size: 1.2rem;
+    padding: 0.5rem 1.4rem;
+  }
+
+  .btn::first-letter {
+    font-size: 1.5rem;
+  }
+
+  .dice {
+    height: 4.5rem;
+    top: 22rem;
+  }
+}
+
+/* Landscape orientation on small screens: revert to row but compact */
+@media (max-width: 600px) and (orientation: landscape) {
+  main {
+    flex-direction: row;
+    height: 95vh;
+  }
+
+  .player {
+    padding: 1.5rem 0.5rem;
+  }
+
+  .player:first-child {
+    border-bottom: none;
+    border-right: 1px solid rgba(255, 255, 255, 0.3);
+  }
+
+  .name {
+    font-size: 2rem;
+  }
+
+  .score {
+    font-size: 3.5rem;
+  }
+
+  .current {
+    width: 80%;
+    padding: 0.8rem;
+  }
+
+  .dice {
+    height: 5rem;
+    top: 8rem;
+    left: 50%;
+  }
+
+  .btn--new {
+    top: 1.5rem;
+    left: 50%;
+  }
+
+  .btn--roll {
+    bottom: 7rem;
+    left: 50%;
+  }
+
+  .btn--hold {
+    bottom: 2rem;
+    left: 50%;
+  }
 }
