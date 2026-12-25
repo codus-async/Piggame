@@ -32,7 +32,7 @@ npm run worker:dev     # http://localhost:8787
 
 To test multiplayer locally, run `npm run worker:dev` and open `http://localhost:8787` in two tabs. Create a room in the first tab, then open the invite link or **Open in new tab** in the second tab (it joins with a fresh guest identity).
 
-When using `npm run dev` on `:5173`, Vite proxies `/api` (HTTP + WebSocket) to a Worker running on `:8787`; start `npm run worker:dev` (or `npm run worker:serve` after a build) in another terminal for online play.
+When using `npm run dev` on `:5173`, Vite proxies `/api` (HTTP + WebSocket) to a Worker running on `:8787`; start `npm run worker:dev` (or `npm run worker:serve` after a build) in another terminal for online play. If creating a room reports HTTP 502, the Worker is not running on `:8787`.
 
 ## Scripts
 

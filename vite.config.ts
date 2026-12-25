@@ -14,6 +14,12 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    watch: {
+      // Wrangler writes Durable Object SQLite state and bundles under
+      // .wrangler/, and builds emit dist/. Watching either makes Vite reload
+      // the page whenever a room persists state while online play is active.
+      ignored: ['**/.wrangler/**', '**/dist/**'],
+    },
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8787',

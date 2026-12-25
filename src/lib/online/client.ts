@@ -35,13 +35,18 @@ export async function createRoomRequest(
   }
 
   if (!response.ok) {
+    let fallback = `Could not create a room (HTTP ${response.status}).`;
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      fallback =
+        'The room server is unreachable. Start the Worker with `npm run worker:dev` (or `npm run worker:serve` alongside `npm run dev`), then try again.';
+    }
     const message =
       payload &&
       typeof payload === 'object' &&
       'error' in payload &&
       typeof (payload as { error: unknown }).error === 'string'
         ? (payload as { error: string }).error
-        : `Could not create a room (HTTP ${response.status}).`;
+        : fallback;
     throw new RoomApiError(message, response.status);
   }
 
