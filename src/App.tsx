@@ -21,7 +21,7 @@ import {
 import { Toaster } from '@/components/ui/sonner';
 import { useOnlineGame } from '@/hooks/useOnlineGame';
 import { usePigGame } from '@/hooks/usePigGame';
-import { sfx } from '@/lib/audio';
+import { sfx, unlockSfx } from '@/lib/audio';
 import { stopConfetti } from '@/lib/confetti';
 import { readRoomFromLocation } from '@/lib/online/client';
 import { loadLocalState } from '@/lib/storage';
@@ -99,6 +99,18 @@ export default function App() {
     viewMatch.players[1].name,
   ];
 
+  // Unlock Web Audio on the first user gesture so the first roll sound does
+  // not delay the visual dice feedback on mobile devices.
+  useEffect(() => {
+    const unlock = (): void => unlockSfx();
+    window.addEventListener('pointerdown', unlock, { capture: true, once: true });
+    window.addEventListener('keydown', unlock, { capture: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock, { capture: true });
+      window.removeEventListener('keydown', unlock, { capture: true });
+    };
+  }, []);
+
   // Apply appearance preferences to <html>.
   useEffect(() => {
     const root = document.documentElement;
@@ -123,9 +135,20 @@ export default function App() {
   useEffect(() => {
     if (onlineEndsAt === null) return;
     setOnlineNow(Date.now());
-    const id = window.setInterval(() => setOnlineNow(Date.now()), 200);
+    let lastSeconds: number | null = null;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      const remaining = Math.max(0, onlineEndsAt - (now + online.clockOffsetMs));
+      const seconds = Math.ceil(remaining / 1000);
+      // Only re-render when the visible second changes (about 1 Hz), not on
+      // every polling tick. This keeps lower-end mobile devices responsive.
+      if (seconds !== lastSeconds) {
+        lastSeconds = seconds;
+        setOnlineNow(now);
+      }
+    }, 150);
     return () => window.clearInterval(id);
-  }, [onlineEndsAt]);
+  }, [onlineEndsAt, online.clockOffsetMs]);
 
   const onlineRemainingMs =
     onlineEndsAt === null
@@ -173,7 +196,8 @@ export default function App() {
     previousOnlineSecondsRef.current = current;
   }, [timerView.visible, timerView.seconds, timerView.warn]);
 
-  const rolling = !inOnlineRoom && local.isRolling;
+  const onlineRolling = onlineView !== null && online.pendingKind === 'roll';
+  const rolling = (!inOnlineRoom && local.isRolling) || onlineRolling;
   const diceView = buildDiceView(viewConfig, viewMatch.dice, rolling, viewMatch.lastEvent);
 
   const canRoll = onlineView ? online.canRoll : local.canRoll;
@@ -238,7 +262,9 @@ export default function App() {
       } else if (!onlineNowSeat) {
         meta = isMe ? 'You · Offline' : 'Offline';
       } else if (viewMatch.activeSeat === seat) {
-        meta = isMe ? 'Your turn' : 'Opponent’s turn';
+        if (isMe && online.pendingKind === 'roll') meta = 'Rolling…';
+        else if (isMe && online.pendingKind === 'hold') meta = 'Holding…';
+        else meta = isMe ? 'Your turn' : 'Opponent’s turn';
       } else {
         meta = isMe ? 'You · Waiting' : 'Opponent · Waiting';
       }

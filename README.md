@@ -66,6 +66,13 @@ The frontend defaults to same-origin `/api` calls. To keep the frontend on Verce
 3. In `wrangler.jsonc`, make sure `vars.ALLOWED_ORIGINS` includes the Vercel origin(s), for example `https://piggame-bice.vercel.app` (comma-separated; localhost origins are already listed for local development). Redeploy the Worker after changing it. Use `*` to allow any origin (the API is anonymous and does not use cookies).
 4. Invite links are generated from the current page URL, so on Vercel they point back to the Vercel frontend while API and WebSocket traffic go to the Worker.
 
+### Online responsiveness on slower devices
+
+- Roll/Hold are optimistic in the browser: dice start tumbling and the roll sound plays immediately, while the Worker remains authoritative for the result. No extra click is needed when the result arrives.
+- The Online room lobby shows the measured WebSocket round-trip latency. A phone on another network can have noticeably higher latency than two tabs on the same laptop; this readout helps distinguish network distance from UI delay.
+- The client pings every 20 seconds, refreshes its clock offset from the pong midpoint, and probes on focus/visibility changes. If a mobile socket goes stale after sleep, it reconnects automatically.
+- The server broadcasts each action before waiting on alarm storage, and skips redundant alarm writes when no turn timer is enabled. Timers only re-render when the visible second changes.
+
 ## Architecture
 
 ```text

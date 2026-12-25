@@ -13,6 +13,7 @@ import {
 import { configWithPatch } from '@shared/engine';
 import type { GameConfig, Seat } from '@shared/types';
 import { emitGameEventFeedback } from '../lib/feedback';
+import { sfx } from '../lib/audio';
 import {
   closeSocketQuietly,
   createRequestId,
@@ -37,13 +38,15 @@ export interface OnlineState {
   snapshot: RoomSnapshot | null;
   error: OnlineError | null;
   pending: boolean;
+  pendingKind: 'roll' | 'hold' | 'rematch' | null;
+  latencyMs: number | null;
   clockOffsetMs: number;
   victoryDismissed: boolean;
 }
 
 interface PendingAction {
   requestId: string;
-  kind: 'action' | 'rematch';
+  kind: 'roll' | 'hold' | 'rematch';
   eventSeqAtSend: number;
   seat: Seat;
 }
@@ -58,6 +61,8 @@ function idleState(): OnlineState {
     snapshot: null,
     error: null,
     pending: false,
+    pendingKind: null,
+    latencyMs: null,
     clockOffsetMs: 0,
     victoryDismissed: false,
   };
@@ -117,6 +122,11 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
   const reconnectTimerRef = useRef<number | null>(null);
   const pendingRef = useRef<PendingAction | null>(null);
   const pendingTimeoutRef = useRef<number | null>(null);
+  const pingTimerRef = useRef<number | null>(null);
+  const pingSentAtRef = useRef<number | null>(null);
+  const pingWatchdogRef = useRef<number | null>(null);
+  const sendPingRef = useRef<(() => void) | null>(null);
+  const optimisticRollEventSeqRef = useRef<number | null>(null);
   const seenEventSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -127,18 +137,36 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
     }
   }, []);
 
+  const clearPingTimer = useCallback(() => {
+    if (pingTimerRef.current !== null) {
+      window.clearInterval(pingTimerRef.current);
+      pingTimerRef.current = null;
+    }
+    if (pingWatchdogRef.current !== null) {
+      window.clearTimeout(pingWatchdogRef.current);
+      pingWatchdogRef.current = null;
+    }
+    pingSentAtRef.current = null;
+    sendPingRef.current = null;
+  }, []);
+
   const clearPending = useCallback(() => {
     pendingRef.current = null;
     if (pendingTimeoutRef.current !== null) {
       window.clearTimeout(pendingTimeoutRef.current);
       pendingTimeoutRef.current = null;
     }
-    setState(previous => (previous.pending ? { ...previous, pending: false } : previous));
+    setState(previous =>
+      previous.pending || previous.pendingKind !== null
+        ? { ...previous, pending: false, pendingKind: null }
+        : previous,
+    );
   }, []);
 
   const startSession = useCallback(
     (code: string, name: string) => {
       clearReconnectTimer();
+      clearPingTimer();
       abortRef.current?.abort();
       abortRef.current = null;
       closeSocketQuietly(socketRef.current);
@@ -156,6 +184,7 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
         if (generationRef.current !== generation) return;
         generationRef.current += 1;
         clearReconnectTimer();
+        clearPingTimer();
         clearPending();
         const socket = socketRef.current;
         socketRef.current = null;
@@ -188,6 +217,7 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
               snapshot: message.snapshot,
               error: null,
               pending: false,
+              pendingKind: null,
               clockOffsetMs: message.snapshot.serverNow - Date.now(),
               victoryDismissed:
                 message.snapshot.status === 'finished' && sameRound
@@ -206,7 +236,16 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
               pending.kind === 'rematch'
                 ? snapshot.status !== 'finished' || snapshot.rematchVotes[pending.seat]
                 : snapshot.match.eventSeq > pending.eventSeqAtSend;
-            if (finished) clearPending();
+            if (finished) {
+              if (
+                pending.kind === 'roll' &&
+                snapshot.match.eventSeq > pending.eventSeqAtSend
+              ) {
+                // The roll sound already played when the action was sent.
+                optimisticRollEventSeqRef.current = snapshot.match.eventSeq;
+              }
+              clearPending();
+            }
           }
 
           setState(previous => {
@@ -248,10 +287,26 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
         }
 
         if (message.type === 'pong') {
+          const receivedAt = Date.now();
+          const sentAt = pingSentAtRef.current;
+          pingSentAtRef.current = null;
+          if (pingWatchdogRef.current !== null) {
+            window.clearTimeout(pingWatchdogRef.current);
+            pingWatchdogRef.current = null;
+          }
+          const latency =
+            sentAt === null ? null : Math.max(0, Math.round(receivedAt - sentAt));
+          // Midpoint clock sync compensates for half the measured round trip.
+          const clockOffsetMs =
+            sentAt !== null && latency !== null
+              ? message.serverNow - (sentAt + latency / 2)
+              : message.serverNow - receivedAt;
           setState(previous => ({
             ...previous,
-            clockOffsetMs: message.serverNow - Date.now(),
+            clockOffsetMs,
+            latencyMs: latency ?? previous.latencyMs,
           }));
+          return;
         }
       };
 
@@ -265,36 +320,15 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
           return;
         }
         socketRef.current = socket;
+        let disconnected = false;
 
-        socket.onopen = () => {
-          if (generationRef.current !== generation) return;
-          const hello = {
-            type: 'hello',
-            protocol: PROTOCOL_VERSION,
-            guestId: getGuestId(),
-            name: name || defaultNameRef.current,
-          } satisfies ClientMessage;
-          socket.send(JSON.stringify(hello));
-        };
-
-        socket.onmessage = event => {
-          if (generationRef.current !== generation) return;
-          if (typeof event.data !== 'string') return;
-          const parsed = parseJsonMessage(event.data);
-          const message = parseServerMessage(parsed);
-          if (!message) return;
-          handleMessage(message);
-        };
-
-        socket.onerror = () => {
-          // onclose follows and owns retry/failure behavior.
-        };
-
-        socket.onclose = event => {
-          if (generationRef.current !== generation) return;
+        const handleDisconnect = (closeCode: number): void => {
+          if (generationRef.current !== generation || disconnected) return;
+          disconnected = true;
           if (socketRef.current === socket) socketRef.current = null;
+          clearPingTimer();
           clearPending();
-          const fatal = fatalCloseMessage(event.code);
+          const fatal = fatalCloseMessage(closeCode);
           if (fatal) {
             fail(fatal, 'CONNECTION_CLOSED');
             return;
@@ -307,16 +341,87 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
           }
           setState(previous => {
             if (previous.roomCode !== code || !previous.snapshot) return previous;
-            return { ...previous, phase: 'reconnecting', pending: false };
+            return {
+              ...previous,
+              phase: 'reconnecting',
+              pending: false,
+              pendingKind: null,
+            };
           });
           clearReconnectTimer();
           reconnectTimerRef.current = window.setTimeout(attach, delay);
+        };
+
+        socket.onopen = () => {
+          if (generationRef.current !== generation || socketRef.current !== socket) return;
+          const hello = {
+            type: 'hello',
+            protocol: PROTOCOL_VERSION,
+            guestId: getGuestId(),
+            name: name || defaultNameRef.current,
+          } satisfies ClientMessage;
+          socket.send(JSON.stringify(hello));
+
+          // Periodic ping keeps NAT mappings alive on mobile networks, keeps
+          // the server clock offset fresh, and measures round-trip latency.
+          // A missing pong forces a reconnect when a mobile connection goes
+          // stale (for example after the device wakes from sleep).
+          const sendPing = (): void => {
+            if (generationRef.current !== generation || socketRef.current !== socket) return;
+            if (socket.readyState !== WebSocket.OPEN) return;
+            const sentAt = Date.now();
+            pingSentAtRef.current = sentAt;
+            if (pingWatchdogRef.current !== null) {
+              window.clearTimeout(pingWatchdogRef.current);
+            }
+            pingWatchdogRef.current = window.setTimeout(() => {
+              pingWatchdogRef.current = null;
+              if (socketRef.current !== socket || pingSentAtRef.current !== sentAt) return;
+              pingSentAtRef.current = null;
+              if (socket.readyState === WebSocket.OPEN) {
+                try {
+                  socket.close(4000, 'ping timeout');
+                } catch {
+                  // The close handler owns reconnecting.
+                }
+                // A dead mobile socket can stay in CLOSING without ever
+                // emitting close; fall back to an explicit reconnect.
+                window.setTimeout(() => {
+                  if (socket.readyState !== WebSocket.CLOSED) {
+                    handleDisconnect(1006);
+                  }
+                }, 1_500);
+              }
+            }, 8_000);
+            socket.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage));
+          };
+          clearPingTimer();
+          sendPingRef.current = sendPing;
+          sendPing();
+          pingTimerRef.current = window.setInterval(sendPing, 20_000);
+        };
+
+        socket.onmessage = event => {
+          if (generationRef.current !== generation || socketRef.current !== socket) return;
+          if (typeof event.data !== 'string') return;
+          const parsed = parseJsonMessage(event.data);
+          const message = parseServerMessage(parsed);
+          if (!message) return;
+          handleMessage(message);
+        };
+
+        socket.onerror = () => {
+          // onclose follows and owns retry/failure behavior.
+        };
+
+        socket.onclose = event => {
+          handleDisconnect(event.code);
         };
       };
 
       attach();
     },
-    [clearPending, clearReconnectTimer],
+    [clearPending, clearPingTimer, clearReconnectTimer],
   );
 
   const leaveRoom = useCallback(() => {
@@ -324,6 +429,7 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
     abortRef.current?.abort();
     abortRef.current = null;
     clearReconnectTimer();
+    clearPingTimer();
     clearPending();
     const socket = socketRef.current;
     socketRef.current = null;
@@ -331,7 +437,7 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
     replaceRoomInHistory(null);
     seenEventSeqRef.current = 0;
     setState(idleState());
-  }, [clearPending, clearReconnectTimer]);
+  }, [clearPending, clearPingTimer, clearReconnectTimer]);
 
   const resetSession = useCallback(() => {
     leaveRoom();
@@ -430,9 +536,11 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
 
       const requestId = createRequestId();
       const seat = current.seat ?? 0;
+      const pendingKind: PendingAction['kind'] =
+        kind === 'rematchVote' ? 'rematch' : kind;
       pendingRef.current = {
         requestId,
-        kind: kind === 'rematchVote' ? 'rematch' : 'action',
+        kind: pendingKind,
         eventSeqAtSend: current.snapshot.match.eventSeq,
         seat,
       };
@@ -442,7 +550,9 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
         toast.error('The connection is not ready yet. Try again in a moment.');
         return;
       }
-      setState(previous => ({ ...previous, pending: true }));
+      // Immediate audio feedback while the authoritative result is in flight.
+      if (kind === 'roll') sfx.roll();
+      setState(previous => ({ ...previous, pending: true, pendingKind }));
       if (pendingTimeoutRef.current !== null) window.clearTimeout(pendingTimeoutRef.current);
       pendingTimeoutRef.current = window.setTimeout(() => {
         if (pendingRef.current?.requestId !== requestId) return;
@@ -483,11 +593,33 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
     const seq = snapshot.match.eventSeq;
     if (seq > seenEventSeqRef.current) {
       seenEventSeqRef.current = seq;
-      if (snapshot.match.lastEvent) emitGameEventFeedback(snapshot.match.lastEvent, 'online');
+      const event = snapshot.match.lastEvent;
+      const skipOptimisticRollSound =
+        event?.type === 'roll' && optimisticRollEventSeqRef.current === seq;
+      optimisticRollEventSeqRef.current = null;
+      if (event && !skipOptimisticRollSound) {
+        emitGameEventFeedback(event, 'online');
+      }
     } else if (seq < seenEventSeqRef.current) {
       seenEventSeqRef.current = seq;
     }
   }, [revision]);
+
+  // Probe immediately when the device wakes or regains connectivity so a
+  // stale mobile socket is detected instead of waiting for the next action.
+  useEffect(() => {
+    const probe = (): void => {
+      if (document.visibilityState === 'visible') sendPingRef.current?.();
+    };
+    document.addEventListener('visibilitychange', probe);
+    window.addEventListener('online', probe);
+    window.addEventListener('focus', probe);
+    return () => {
+      document.removeEventListener('visibilitychange', probe);
+      window.removeEventListener('online', probe);
+      window.removeEventListener('focus', probe);
+    };
+  }, []);
 
   // Initial page load with ?room=CODE joins immediately.
   const autoJoinStartedRef = useRef(false);
@@ -514,10 +646,11 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
       generationRef.current += 1;
       abortRef.current?.abort();
       clearReconnectTimer();
+      clearPingTimer();
       if (pendingTimeoutRef.current !== null) window.clearTimeout(pendingTimeoutRef.current);
       closeSocketQuietly(socketRef.current);
     };
-  }, [clearReconnectTimer]);
+  }, [clearPingTimer, clearReconnectTimer]);
 
   const snapshot = state.snapshot;
   const connected = state.phase === 'connected' && snapshot !== null;
@@ -541,6 +674,8 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
     snapshot,
     error: state.error,
     pending: state.pending,
+    pendingKind: state.pendingKind,
+    latencyMs: state.latencyMs,
     clockOffsetMs: state.clockOffsetMs,
     victoryDismissed: state.victoryDismissed,
     connected,

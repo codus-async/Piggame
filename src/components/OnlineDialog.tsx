@@ -394,8 +394,10 @@ function RoomLobby({
       </div>
 
       <p className="pig-row-hint px-0.5">
-        Playing as <strong>{name}</strong>. Each player&apos;s seat is tied to their
-        tab, so refreshing reconnects them automatically.
+        Playing as <strong>{name}</strong>
+        {online.latencyMs !== null ? ` · ${online.latencyMs} ms latency` : ''}. Each
+        player&apos;s seat is tied to their tab, so refreshing reconnects them
+        automatically.
       </p>
     </>
   );

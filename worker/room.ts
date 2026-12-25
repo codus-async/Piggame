@@ -456,7 +456,6 @@ export class RoomDurableObject extends DurableObject<Env> {
     room.emptySince = null;
     room.revision += 1;
     this.saveRoom(room);
-    await this.scheduleAlarm(room);
 
     this.send(ws, { type: 'welcome', seat, snapshot: this.snapshot(room) });
     if (started) {
@@ -465,6 +464,7 @@ export class RoomDurableObject extends DurableObject<Env> {
       // Reconnect: refresh presence for the other seat without changing state.
       this.broadcast(room, ws);
     }
+    await this.scheduleAlarm(room);
   }
 
   private async applyGameAction(
@@ -514,8 +514,14 @@ export class RoomDurableObject extends DurableObject<Env> {
     this.finishAction(room, now);
     room.revision += 1;
     this.saveRoom(room);
-    await this.scheduleAlarm(room);
+    // Broadcast before awaiting alarm storage so players do not wait on an
+    // extra storage round trip after every roll or hold.
     this.broadcast(room);
+    // With no timer, the next deadline (expiry/empty TTL) is unchanged, so
+    // skipping the redundant alarm write keeps the next action snappy.
+    if (room.match.config.timerEnabled) {
+      await this.scheduleAlarm(room);
+    }
   }
 
   private async handleRematchVote(ws: WebSocket, room: PersistedRoom, seat: Seat): Promise<void> {
@@ -536,8 +542,10 @@ export class RoomDurableObject extends DurableObject<Env> {
     }
     room.revision += 1;
     this.saveRoom(room);
-    await this.scheduleAlarm(room);
     this.broadcast(room);
+    if (room.match.config.timerEnabled) {
+      await this.scheduleAlarm(room);
+    }
   }
 
   private async handleUpdateSettings(
@@ -563,8 +571,8 @@ export class RoomDurableObject extends DurableObject<Env> {
     this.resetTurnTimer(room, Date.now());
     room.revision += 1;
     this.saveRoom(room);
-    await this.scheduleAlarm(room);
     this.broadcast(room);
+    await this.scheduleAlarm(room);
   }
 
   private async handleRename(ws: WebSocket, room: PersistedRoom, seat: Seat, name: string): Promise<void> {
@@ -692,8 +700,8 @@ export class RoomDurableObject extends DurableObject<Env> {
     }
     room.revision += 1;
     this.saveRoom(room);
-    await this.scheduleAlarm(room);
     this.broadcast(room, ws);
+    await this.scheduleAlarm(room);
   }
 
   override async alarm(): Promise<void> {

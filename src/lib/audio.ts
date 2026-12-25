@@ -9,6 +9,27 @@ function getCtor(): AudioContextCtor | null {
   return window.AudioContext ?? w.webkitAudioContext ?? null;
 }
 
+function getAudioContext(): AudioContext | null {
+  const Ctor = getCtor();
+  if (!Ctor) return null;
+  try {
+    if (!audioCtx) audioCtx = new Ctor();
+    if (audioCtx.state === 'suspended') void audioCtx.resume();
+    return audioCtx;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Creates/resumes the shared AudioContext on an early user gesture so the first
+ * sound effect does not stall the click that triggers it (some mobile browsers
+ * take hundreds of milliseconds to initialize audio).
+ */
+export function unlockSfx(): void {
+  getAudioContext();
+}
+
 export function setSfxMuted(value: boolean): void {
   muted = value;
 }
@@ -21,15 +42,12 @@ function playTone(
   endFrequency: number | null = null,
 ): void {
   if (muted) return;
-  const Ctor = getCtor();
-  if (!Ctor) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
   try {
-    if (!audioCtx) audioCtx = new Ctor();
-    if (audioCtx.state === 'suspended') void audioCtx.resume();
-
-    const now = audioCtx.currentTime;
-    const oscillator = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
+    const now = ctx.currentTime;
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
     oscillator.type = type;
     oscillator.frequency.setValueAtTime(frequency, now);
     if (endFrequency !== null) {
@@ -37,7 +55,7 @@ function playTone(
     }
     gain.gain.setValueAtTime(gainValue, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-    oscillator.connect(gain).connect(audioCtx.destination);
+    oscillator.connect(gain).connect(ctx.destination);
     oscillator.start(now);
     oscillator.stop(now + duration);
   } catch {

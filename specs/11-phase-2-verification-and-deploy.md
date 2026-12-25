@@ -22,9 +22,9 @@ Prove the full offline + online application is type-safe, tested, buildable, run
 ## Automated verification checklist
 
 1. `npm run typecheck` passes with no errors.
-2. `npm run test:unit` — 5 files, 50 tests passing:
-   - `engine.test.ts`, `ai.test.ts`, `localGame.test.ts`, `storage.test.ts`, `protocol.test.ts`.
-3. `npm run test:worker` — `tests/worker/room.test.ts` (9 tests) covering:
+2. `npm run test:unit` — 6 files, 54 tests passing:
+   - `engine.test.ts`, `ai.test.ts`, `localGame.test.ts`, `storage.test.ts`, `protocol.test.ts`, `onlineEndpoints.test.ts`.
+3. `npm run test:worker` — `tests/worker/room.test.ts` (10 tests) covering:
    - health endpoint, room creation validation, non-upgrade and invalid-code socket requests, unknown API routes;
    - create → join → start flow, host settings before the first roll, non-host `NOT_HOST`, settings lock after the first roll, out-of-turn `NOT_YOUR_TURN` with `requestId`, server-generated dice, `NOTHING_TO_HOLD`, malformed messages;
    - same-name guest disambiguation (`Player 2`) and explicit rename;
@@ -64,6 +64,7 @@ The repository's Vercel frontend (`https://piggame-bice.vercel.app`) can use a C
 2. Set `VITE_API_BASE_URL` to that URL in Vercel's environment variables and redeploy the frontend. Without this variable the frontend calls its own origin (`/api/rooms`), which returns 404/502 on Vercel.
 3. Keep `ALLOWED_ORIGINS` in `wrangler.jsonc` in sync with the Vercel origin(s). It currently contains `https://piggame-bice.vercel.app` plus the local Vite origins. The Worker handles CORS preflight (`OPTIONS`) and echoes the allowed origin on API responses; WebSocket upgrades work cross-origin without CORS headers.
 4. Verify from the Vercel URL: create a room, join from a second browser, and confirm the WebSocket URL is `wss://<worker-host>/api/rooms/<CODE>/socket` with no CORS errors in the console.
+5. On a second physical device, open the invite link and check the Online lobby latency readout. Rolls should start animating immediately client-side; higher latency only delays the authoritative result arriving over the network.
 
 ## Notes
 
