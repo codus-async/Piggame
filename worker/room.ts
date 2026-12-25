@@ -411,7 +411,14 @@ export class RoomDurableObject extends DurableObject<Env> {
         seat = 1;
         room.seats[1] = { guestId: message.guestId };
         const hostName = room.match.players[0].name;
-        const guestName = sanitizeName(message.name, 'Player 2');
+        const requestedName = sanitizeName(message.name, 'Player 2');
+        // Two tabs in the same browser share localStorage, so a guest opening
+        // an invite link often sends the host's display name. Keep the seats
+        // distinguishable until someone renames inline.
+        const guestName =
+          requestedName.toLocaleLowerCase() === hostName.toLocaleLowerCase()
+            ? 'Player 2'
+            : requestedName;
         room.match = createMatch(room.match.config, [hostName, guestName], now, {
           emitStart: 'matchStart',
         });

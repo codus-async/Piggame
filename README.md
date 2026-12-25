@@ -1,0 +1,117 @@
+# Pig Game
+
+A polished Pig dice game built with React, TypeScript, Vite, Tailwind CSS v4 and shadcn/ui primitives, with an optional live multiplayer backend on Cloudflare Workers and SQLite-backed Durable Objects.
+
+Local two-player and vs-AI modes are fully offline. Online rooms share the same pure rules engine with the Worker, which is authoritative for dice, turns, Snake Eyes, Doubles, wins, settings locks and rematch starts.
+
+## Features
+
+- **Classic Pig rules** — first to 50 / 100 / 150 / 200; one or two dice; rolling a 1 busts the turn; Snake Eyes (`1 + 1` with two dice) wipes the player's entire bank; optional Doubles ×2 bonus.
+- **Modes** — local two-player, vs AI (Easy / Medium / Hard), and online rooms for two players.
+- **Turn timer** — off or 15 / 30 / 45 / 60 seconds; local auto-holds/skips on expiry, online uses server deadlines and Durable Object alarms.
+- **Undo** — once per turn for safe rolls in local/AI play (not available online).
+- **Interface** — seamless split board with centered floating dice and Roll/Hold/Undo controls, inline editable names, SVG dice, Web Audio sound effects, confetti, light/dark themes, and four accents (Rose, Zinc, Blue, Emerald).
+- **Activity dialog** — turn history, match + lifetime stats, and rules in one tabbed dialog.
+- **Persistence** — local game state, preferences, history and stats survive refresh via `localStorage` (with migrations from older saved versions).
+- **Keyboard shortcuts** — `R` roll, `Space` hold, `U` undo, `N` new game, `S` settings, `M` mute, `Esc` close overlays (plus `H`/`Enter` where applicable).
+- **Online** — 5-character room codes, `?room=CODE` share links, anonymous per-tab guest IDs, reconnect after refresh, online/offline presence, rematch voting and automatic expiry of abandoned rooms.
+
+## Quick start
+
+Requires Node.js 20+ and npm.
+
+```bash
+npm install
+
+# Offline frontend only (local + vs AI)
+npm run dev            # http://localhost:5173
+
+# Full stack locally: builds dist/ then serves app + Worker API on :8787
+npm run worker:dev     # http://localhost:8787
+```
+
+To test multiplayer locally, run `npm run worker:dev` and open `http://localhost:8787` in two tabs. Create a room in the first tab, then open the invite link or **Open in new tab** in the second tab (it joins with a fresh guest identity).
+
+When using `npm run dev` on `:5173`, Vite proxies `/api` (HTTP + WebSocket) to a Worker running on `:8787`; start `npm run worker:dev` (or `npm run worker:serve` after a build) in another terminal for online play.
+
+## Scripts
+
+| Script | Description |
+| --- | --- |
+| `npm run dev` | Vite dev server on port 5173. |
+| `npm run build` | Typecheck (`tsc -b`) and build static assets to `dist/`. |
+| `npm run preview` | Preview the production Vite build. |
+| `npm run typecheck` | TypeScript project references for app, node and worker. |
+| `npm run test:unit` | Unit tests for engine, AI, local game, storage and protocol. |
+| `npm run test:worker` | Worker/Durable Object tests in workerd via `@cloudflare/vitest-plugin`. |
+| `npm test` | Both test suites. |
+| `npm run worker:dev` | Build, then run `wrangler dev --port 8787`. |
+| `npm run worker:serve` | Run Wrangler on port 8787 without rebuilding. |
+| `npm run deploy` | Build, then `wrangler deploy` to Cloudflare. |
+
+## Deployment
+
+1. Authenticate Wrangler once with `npx wrangler login` (or provide `CLOUDFLARE_API_TOKEN`).
+2. Run `npm run deploy`.
+3. Open the deployed `*.workers.dev` URL and create a room.
+
+`wrangler.jsonc` configures the Worker, the `dist/` static assets with SPA fallback, and the `ROOMS` SQLite Durable Object binding. No secrets or extra bindings are required.
+
+## Architecture
+
+```text
+shared/
+  types.ts        Shared game types and config unions
+  engine.ts       Pure Pig rules, dice generation, config/name helpers
+  protocol.ts     Wire messages, snapshot type, validators, room codes
+src/
+  App.tsx         Board orchestration for local/AI/online modes
+  components/     Board, dialogs, settings, activity, victory, confetti
+  hooks/
+    usePigGame.ts   Offline local/AI state machine + persistence + timers
+    useOnlineGame.ts WebSocket session, reconnect, pending actions, clock sync
+  lib/
+    ai.ts, localGame.ts, storage.ts, audio.ts, confetti.ts, feedback.ts
+    online/       Room HTTP client, guest identity, URL/clipboard helpers
+worker/
+  index.ts        Worker fetch handler: /api/health, /api/rooms, socket proxy
+  room.ts         RoomDurableObject: SQLite state, WebSockets, alarms, rules
+tests/
+  unit/           Engine, AI, local game, storage, protocol
+  worker/         End-to-end Worker + Durable Object tests in workerd
+specs/            One Markdown specification per implementation task
+```
+
+### Multiplayer design
+
+- Each room is a single Durable Object addressed by `idFromName(CODE)`, with all room state stored as one JSON row in SQLite.
+- Sockets use the WebSocket Hibernation API; presence is derived from live sockets and guest IDs are bound to seats 0/1 via socket attachments.
+- The Worker exposes `POST /api/rooms` to allocate a room code and `GET /api/rooms/:code/socket` for WebSocket upgrades; the DO sends `welcome`, broadcasts `state` snapshots with monotonically increasing revisions, and returns correlated errors.
+- Turn deadlines (`turnEndsAt`) are computed on the server and enforced by a single Durable Object alarm that also handles the 30-minute waiting expiry, 10-minute empty-room expiry and 24-hour hard expiry.
+- Reconnecting with the same guest ID resumes the same seat; a newer connection for a seat replaces the older socket with close code `4001`.
+- See `specs/07`–`specs/11` for the full backend, protocol and verification details.
+
+## Testing
+
+```bash
+npm test
+```
+
+- Unit tests cover rules, Snake Eyes/Doubles/busts/wins, AI policy, local reducer/timer/undo/stats, storage migration and protocol validation.
+- Worker tests run inside workerd with a real SQLite Durable Object and WebSocket upgrades, covering creation, joining, authoritative actions, settings locks, reconnects/replacements, presence, timers/timeouts, rematch voting and room expiry.
+
+## Specs
+
+Implementation notes live in `specs/`:
+
+1. `01-project-foundation.md`
+2. `02-shared-game-engine.md`
+3. `03-offline-game-hook.md`
+4. `04-game-board-and-ui.md`
+5. `05-settings-activity-and-feedback.md`
+6. `06-phase-1-verification.md`
+7. `07-worker-and-room-durable-object.md`
+8. `08-authoritative-multiplayer-protocol.md`
+9. `09-reconnect-presence-timers-and-expiry.md`
+10. `10-online-ui-and-rematch.md`
+11. `11-phase-2-verification-and-deploy.md`

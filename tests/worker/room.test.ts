@@ -363,6 +363,39 @@ describe('authoritative room flow', () => {
     b.socket.close();
   });
 
+  it('keeps seats distinguishable when a guest joins with the host name', async () => {
+    const code = await createRoom({ timerEnabled: false });
+    const a = await join(code, GUEST_A, 'Ada');
+    const b = await join(code, GUEST_B, 'Ada');
+
+    expect(a.seat).toBe(0);
+    expect(b.seat).toBe(1);
+    expect(b.snapshot.status).toBe('playing');
+    expect(b.snapshot.match.players.map(player => player.name)).toEqual(['Ada', 'Player 2']);
+
+    const started = await a.socket.nextType(
+      'state',
+      message => message.snapshot.status === 'playing',
+    );
+    expect(started.snapshot.match.players.map(player => player.name)).toEqual(['Ada', 'Player 2']);
+
+    // Reconnecting still keeps the assigned name; an explicit rename still works.
+    b.socket.close();
+    const b2 = await join(code, GUEST_B, 'Someone Else');
+    expect(b2.seat).toBe(1);
+    expect(b2.snapshot.match.players[1].name).toBe('Player 2');
+
+    b2.socket.send({ type: 'rename', name: 'Grace' });
+    const renamed = await a.socket.nextType(
+      'state',
+      message => message.snapshot.match.players[1].name === 'Grace',
+    );
+    expect(renamed.snapshot.match.players.map(player => player.name)).toEqual(['Ada', 'Grace']);
+
+    a.socket.close();
+    b2.socket.close();
+  });
+
   it('renames players, tracks presence and reconnects by guest ID while replacing duplicates', async () => {
     const { code, a, b } = await createStartedRoom();
 
