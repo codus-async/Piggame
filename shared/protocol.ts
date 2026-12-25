@@ -1,13 +1,13 @@
 import { GameRuleError, normalizeConfig, sanitizeName } from './engine';
 import {
-  AiDifficulty,
-  Accent,
   DEFAULT_CONFIG,
-  EngineEvent,
-  GameConfig,
-  MatchState,
-  Seat,
-  ThemeMode,
+  type Accent,
+  type AiDifficulty,
+  type EngineEvent,
+  type GameConfig,
+  type MatchState,
+  type Seat,
+  type ThemeMode,
 } from './types';
 
 export const PROTOCOL_VERSION = 1;

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { diceCount, rollDice } from '@shared/engine';
 import type { AiDifficulty, GameConfig, Seat } from '@shared/types';
 import { chooseAiAction } from '../lib/ai';
 import { setSfxMuted, sfx } from '../lib/audio';
 import { prefersReducedMotion, stopConfetti } from '../lib/confetti';
 import { emitGameEventFeedback } from '../lib/feedback';
-import { localGameReducer, type LocalAction } from '../lib/localGame';
+import { localGameReducer } from '../lib/localGame';
 import { loadLocalState, saveLocalState } from '../lib/storage';
 
 const ROLL_ANIMATION_MS = 250;
@@ -259,8 +259,6 @@ export function usePigGame({ paused }: UsePigGameOptions) {
     previousSecondsRef.current = timerVisible ? secondsLeft : null;
   }, [secondsLeft, paused, timerVisible, warnAt]);
 
-  const rollSoundReady = useMemo(() => true, []);
-
   return {
     state,
     match,
@@ -280,7 +278,7 @@ export function usePigGame({ paused }: UsePigGameOptions) {
       totalSeconds: match.config.timerDuration,
       warn: timerWarn,
     },
-    aiThinking: playing && aiTurn && !isRolling,
+    aiThinking: playing && aiTurn && !isRolling && !paused,
     victoryOpen: match.phase === 'finished' && !state.victoryDismissed,
     paused,
     roll,

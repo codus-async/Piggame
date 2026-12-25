@@ -376,6 +376,7 @@ export function resolveTimeout(state: MatchState, now = Date.now()): MatchState 
       type: 'timeout',
       seat,
       message: `Time's up — ${name} skipped`,
+      reason: 'timeout',
     },
     now,
     { text: `${name} timed out (skipped).`, type: 'bust' },

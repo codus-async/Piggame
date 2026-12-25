@@ -1543,3 +1543,169 @@ label.pig-row-label {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* React port refinements                                                     */
+/* -------------------------------------------------------------------------- */
+
+.pig-name {
+  margin: 0;
+}
+
+.pig-meta {
+  margin: 0;
+}
+
+button.pig-name {
+  padding: 0;
+}
+
+.pig-btn-kbd {
+  display: inline-block;
+  min-width: 18px;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  padding: 0 4px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.55;
+  text-align: center;
+  opacity: 0.72;
+}
+
+.pig-undo-btn {
+  width: 100%;
+  gap: 5px;
+}
+
+.pig-undo-btn .pig-btn-kbd {
+  margin-left: auto;
+}
+
+.pig-current-bump {
+  animation: pig-bump 0.22s ease-out;
+}
+
+@keyframes pig-bump {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.pig-dialog-footer--split {
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pig-dialog-actions--wrap {
+  flex-wrap: wrap;
+}
+
+.pig-stat-card--wide {
+  grid-column: 1 / -1;
+}
+
+.pig-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pig-shortcut-keys {
+  white-space: nowrap;
+}
+
+.pig-share-actions {
+  align-items: center;
+}
+
+.pig-share-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pig-online-lobby {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pig-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pig-field-label {
+  padding: 0 2px;
+  color: var(--popover-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.pig-online-create {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pig-online-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+  padding: 8px 10px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.pig-online-note svg {
+  flex: none;
+}
+
+.pig-connecting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+  padding: 16px;
+  color: var(--popover-foreground);
+}
+
+.pig-connecting > svg {
+  flex: none;
+  color: var(--primary);
+}
+
+.pig-connecting-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pig-victory .pig-dialog-actions {
+  margin-top: 6px;
+}
+
+@media (max-width: 680px) {
+  .pig-target-caption[data-online='true'] {
+    display: inline;
+    max-width: 112px;
+  }
+}

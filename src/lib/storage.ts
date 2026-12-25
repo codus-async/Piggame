@@ -11,7 +11,6 @@ import {
   type MatchState,
   type PlayerStats,
   type Seat,
-  type ThemeMode,
 } from '@shared/types';
 import {
   LOCAL_STATE_VERSION,
@@ -72,8 +71,16 @@ function isHydratableV4(value: unknown): value is Partial<LocalState> & { versio
 
 function hydrateV4(raw: Partial<LocalState> & { version: 4 }): LocalState {
   const base = createInitialLocalState();
-  const ui = isObject(raw.ui) ? raw.ui : {};
+  const ui: Record<string, unknown> = isObject(raw.ui) ? raw.ui : {};
   const match = raw.match as MatchState;
+  const rawDice: Partial<DiceState> = isObject(match.dice) ? match.dice : {};
+  const dice: DiceState = {
+    values: Array.isArray(rawDice.values)
+      ? rawDice.values.filter((value): value is number => typeof value === 'number')
+      : [],
+    bust: Boolean(rawDice.bust),
+    dim: Boolean(rawDice.dim),
+  };
   return {
     ...base,
     ...raw,
@@ -114,7 +121,7 @@ function hydrateV4(raw: Partial<LocalState> & { version: 4 }): LocalState {
       ...match,
       config: { ...DEFAULT_CONFIG, ...(match.config ?? {}) },
       players: match.players ?? base.match.players,
-      dice: { values: [], bust: false, dim: false, ...(match.dice ?? {}) },
+      dice,
       stats: { ...base.match.stats, ...(match.stats ?? {}) },
       history: Array.isArray(match.history) ? match.history : [],
     },
