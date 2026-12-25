@@ -15,6 +15,7 @@ body {
   font-family: 'Nunito', sans-serif;
   font-weight: 400;
   height: 100vh;
+  height: 100dvh;
   color: #333;
   background-image: linear-gradient(to top left, #753682 0%, #bf2e34 100%);
   display: flex;
@@ -30,7 +31,6 @@ main {
   height: 60rem;
   background-color: rgba(255, 255, 255, 0.35);
   backdrop-filter: blur(200px);
-  filter: blur();
   box-shadow: 0 3rem 5rem rgba(0, 0, 0, 0.25);
   border-radius: 9px;
   overflow: hidden;
@@ -39,12 +39,68 @@ main {
 
 .player {
   flex: 50%;
-  padding: 9rem;
+  padding: 9rem 4rem 6rem;
   display: flex;
   flex-direction: column;
   align-items: center;
   transition: all 0.75s;
 }
+
+/* TOP BAR */
+.top-bar {
+  position: absolute;
+  top: 1.2rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.45);
+  backdrop-filter: blur(10px);
+  padding: 0.6rem 1.2rem;
+  border-radius: 50rem;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.1);
+  z-index: 10;
+  font-size: 1.3rem;
+  white-space: nowrap;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  color: #444;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-weight: 600;
+}
+
+.setting select {
+  font-family: inherit;
+  font-size: 1.3rem;
+  border: none;
+  border-radius: 4px;
+  padding: 0.2rem 0.4rem;
+  background: #fff;
+  color: #333;
+  cursor: pointer;
+}
+
+.icon-btn {
+  border: none;
+  background: rgba(255, 255, 255, 0.7);
+  border-radius: 50%;
+  width: 2.6rem;
+  height: 2.6rem;
+  cursor: pointer;
+  font-size: 1.4rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s;
+}
+.icon-btn:hover { transform: scale(1.1); }
 
 /* ELEMENTS */
 .name {
@@ -54,7 +110,15 @@ main {
   letter-spacing: 1px;
   word-spacing: 2px;
   font-weight: 300;
+  margin-bottom: 0.5rem;
+}
+
+.stats {
+  font-size: 1.4rem;
+  color: #555;
   margin-bottom: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 1px;
 }
 
 .score {
@@ -67,18 +131,9 @@ main {
 .player--active {
   background-color: rgba(255, 255, 255, 0.4);
 }
-
-.player--active .name {
-  font-weight: 700;
-}
-
-.player--active .score {
-  font-weight: 400;
-}
-
-.player--active .current {
-  opacity: 1;
-}
+.player--active .name { font-weight: 700; }
+.player--active .score { font-weight: 400; }
+.player--active .current { opacity: 1; }
 
 .current {
   background-color: #c7365f;
@@ -90,25 +145,20 @@ main {
   text-align: center;
   transition: all 0.75s;
 }
-
 .current-label {
   text-transform: uppercase;
   margin-bottom: 1rem;
   font-size: 1.7rem;
   color: #ddd;
 }
+.current-score { font-size: 3.5rem; }
 
-.current-score {
-  font-size: 3.5rem;
-}
-
-/* ABSOLUTE POSITIONED ELEMENTS */
+/* BUTTONS */
 .btn {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
   color: #444;
-  background: none;
   border: none;
   font-family: inherit;
   font-size: 1.8rem;
@@ -116,7 +166,6 @@ main {
   cursor: pointer;
   font-weight: 400;
   transition: all 0.2s;
-  background-color: white;
   background-color: rgba(255, 255, 255, 0.6);
   backdrop-filter: blur(10px);
   padding: 0.7rem 2.5rem;
@@ -124,34 +173,28 @@ main {
   box-shadow: 0 1.75rem 3.5rem rgba(0, 0, 0, 0.1);
   white-space: nowrap;
 }
-
 .btn::first-letter {
   font-size: 2.4rem;
   display: inline-block;
   margin-right: 0.7rem;
 }
-
-.btn--new {
-  top: 4rem;
-}
-
-.btn--roll {
-  top: 39.3rem;
-}
-
-.btn--hold {
-  top: 46.1rem;
-}
-
+.btn--new { top: 7rem; }
+.btn--roll { top: 39.3rem; }
+.btn--hold { top: 46.1rem; }
+.btn--undo { top: 52.5rem; font-size: 1.4rem; padding: 0.5rem 1.6rem; }
 .btn:active {
   transform: translate(-50%, 3px);
   box-shadow: 0 1rem 2rem rgba(0, 0, 0, 0.15);
 }
-
-.btn:focus {
-  outline: none;
+.btn:focus { outline: none; }
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  filter: grayscale(60%);
 }
+.btn:disabled:active { transform: translateX(-50%); box-shadow: 0 1.75rem 3.5rem rgba(0,0,0,0.1); }
 
+/* DICE */
 .dice {
   position: absolute;
   left: 50%;
@@ -159,82 +202,125 @@ main {
   transform: translateX(-50%);
   height: 10rem;
   box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.2);
+  transition: opacity 0.2s;
 }
-
-.player--winner {
-  background-color: #2f2f2f;
+.dice--second {
+  left: calc(50% + 9rem);
+  top: 16.5rem;
+  height: 8rem;
 }
+@keyframes dice-roll {
+  0%   { transform: translateX(-50%) rotate(0deg) scale(1); }
+  25%  { transform: translateX(-50%) rotate(90deg) scale(1.1); }
+  50%  { transform: translateX(-50%) rotate(180deg) scale(0.95); }
+  75%  { transform: translateX(-50%) rotate(270deg) scale(1.05); }
+  100% { transform: translateX(-50%) rotate(360deg) scale(1); }
+}
+.dice--roll { animation: dice-roll 0.4s ease-in-out; }
 
-.player--winner .name {
+/* TIMER */
+.timer {
+  position: absolute;
+  top: 11.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 1.6rem;
   font-weight: 700;
-  color: #c7365f;
+  padding: 0.4rem 1.2rem;
+  border-radius: 50rem;
+  z-index: 10;
+  min-width: 6rem;
+  text-align: center;
 }
+.timer--warn { background: rgba(199, 54, 95, 0.9); animation: pulse 0.8s infinite; }
+@keyframes pulse { 50% { opacity: 0.6; } }
 
-.hidden {
-  display: none;
+/* WINNER */
+.player--winner { background-color: #2f2f2f; }
+.player--winner .name { font-weight: 700; color: #c7365f; }
+.player--winner .stats { color: #ccc; }
+
+/* OVERLAY */
+.overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  animation: fade-in 0.3s ease;
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+.overlay-card {
+  background: #fff;
+  padding: 3rem 4rem;
+  border-radius: 12px;
+  text-align: center;
+  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.4);
+  animation: pop-in 0.3s ease;
+  max-width: 90%;
+}
+@keyframes pop-in {
+  from { transform: scale(0.85); opacity: 0; }
+  to   { transform: scale(1); opacity: 1; }
+}
+.overlay-card h2 {
+  font-size: 3rem;
+  color: #c7365f;
+  margin-bottom: 1rem;
+  text-transform: uppercase;
+}
+.overlay-card p {
+  font-size: 1.6rem;
+  color: #666;
+  margin-bottom: 2rem;
+}
+.overlay-card .btn {
+  position: static;
+  transform: none;
+}
+.overlay-card .btn:active { transform: translateY(2px); }
+
+.hidden { display: none !important; }
+
+/* REDUCED MOTION */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* ---------- RESPONSIVE BREAKPOINTS ---------- */
 
-/* Tablet / small desktop */
 @media (max-width: 900px) {
-  main {
-    width: 90vw;
-    height: 55rem;
-  }
-
-  .player {
-    padding: 6rem 3rem;
-  }
-
-  .name {
-    font-size: 3.2rem;
-  }
-
-  .score {
-    font-size: 6rem;
-  }
-
-  .current {
-    width: 80%;
-    padding: 1.5rem;
-  }
-
-  .current-score {
-    font-size: 2.8rem;
-  }
-
-  .dice {
-    height: 8rem;
-    top: 13rem;
-  }
-
-  .btn {
-    font-size: 1.6rem;
-    padding: 0.6rem 2rem;
-  }
-
-  .btn--roll {
-    top: 34rem;
-  }
-
-  .btn--hold {
-    top: 40rem;
-  }
+  main { width: 90vw; height: 55rem; }
+  .player { padding: 7rem 3rem 5rem; }
+  .name { font-size: 3.2rem; }
+  .score { font-size: 6rem; }
+  .current { width: 80%; padding: 1.5rem; }
+  .current-score { font-size: 2.8rem; }
+  .dice { height: 8rem; top: 13rem; }
+  .dice--second { height: 6.5rem; left: calc(50% + 7rem); top: 13rem; }
+  .btn { font-size: 1.6rem; padding: 0.6rem 2rem; }
+  .btn--new { top: 6rem; }
+  .btn--roll { top: 34rem; }
+  .btn--hold { top: 40rem; }
+  .btn--undo { top: 45.5rem; }
+  .top-bar { font-size: 1.1rem; padding: 0.4rem 0.8rem; gap: 0.6rem; }
+  .setting select, .setting span { font-size: 1.1rem; }
+  .timer { top: 9rem; }
 }
 
-/* Mobile portrait (<= 600px) */
 @media (max-width: 600px) {
-  html {
-    font-size: 55%;
-  }
-
-  body {
-    padding: 0.8rem;
-    height: 100vh;
-    align-items: stretch;
-  }
-
+  html { font-size: 55%; }
+  body { padding: 0.8rem; height: 100dvh; align-items: stretch; }
   main {
     width: 100%;
     height: 100%;
@@ -243,175 +329,75 @@ main {
     border-radius: 0;
     box-shadow: none;
     background-color: rgba(255, 255, 255, 0.25);
-    backdrop-filter: blur(100px);
   }
+  .top-bar {
+    top: 0.6rem;
+    gap: 0.5rem;
+    padding: 0.4rem 0.7rem;
+    font-size: 1rem;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 96%;
+  }
+  .setting select, .setting span { font-size: 1rem; }
+  .icon-btn { width: 2.2rem; height: 2.2rem; font-size: 1.2rem; }
 
   .player {
     flex: 1;
-    padding: 1.5rem 1rem;
+    padding: 4.5rem 1rem 1rem;
     justify-content: space-between;
     min-height: 0;
   }
+  .player:first-of-type { border-bottom: 1px solid rgba(255, 255, 255, 0.3); }
+  .name { font-size: 2.4rem; margin-bottom: 0.3rem; }
+  .stats { font-size: 1.1rem; margin-bottom: 0.4rem; }
+  .score { font-size: 4.5rem; margin-bottom: 0.5rem; }
+  .current { width: 60%; padding: 0.8rem 1.2rem; border-radius: 7px; }
+  .current-label { font-size: 1.2rem; margin-bottom: 0.3rem; }
+  .current-score { font-size: 2.2rem; }
 
-  .player:first-child {
-    border-bottom: 1px solid rgba(255, 255, 255, 0.3);
-  }
+  .btn { font-size: 1.3rem; padding: 0.5rem 1.5rem; }
+  .btn::first-letter { font-size: 1.7rem; margin-right: 0.4rem; }
+  .btn--new { top: 5.5rem; }
+  .btn--roll { top: auto; bottom: 9.5rem; }
+  .btn--hold { top: auto; bottom: 4.5rem; }
+  .btn--undo { top: auto; bottom: 14rem; font-size: 1.1rem; padding: 0.4rem 1rem; }
 
-  .name {
-    font-size: 2.4rem;
-    margin-bottom: 0.5rem;
-    letter-spacing: 0.5px;
-  }
+  .dice { height: 5.5rem; top: 23rem; }
+  .dice--second { height: 4.5rem; top: 23rem; left: calc(50% + 5rem); }
 
-  .score {
-    font-size: 4.5rem;
-    margin-bottom: 0.5rem;
-  }
+  .timer { top: 12rem; font-size: 1.3rem; padding: 0.3rem 0.9rem; }
 
-  .current {
-    width: 60%;
-    padding: 1rem 1.5rem;
-    border-radius: 7px;
-  }
-
-  .current-label {
-    font-size: 1.3rem;
-    margin-bottom: 0.4rem;
-  }
-
-  .current-score {
-    font-size: 2.4rem;
-  }
-
-  /* Buttons repositioned as a vertical stack below players */
-  .btn {
-    font-size: 1.4rem;
-    padding: 0.6rem 1.8rem;
-    white-space: nowrap;
-  }
-
-  .btn::first-letter {
-    font-size: 1.8rem;
-    margin-right: 0.4rem;
-  }
-
-  .btn--new {
-    top: 2.2rem;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-
-  .btn--roll {
-    top: auto;
-    bottom: 11rem;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-
-  .btn--hold {
-    top: auto;
-    bottom: 5rem;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-
-  .btn:active {
-    transform: translate(-50%, 2px);
-  }
-
-  .dice {
-    height: 5.5rem;
-    top: 24rem; /* falls between the two player sections */
-    left: 50%;
-    transform: translateX(-50%);
-    box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.2);
-  }
-
-  .player--winner .name {
-    color: #e66b8c;
-  }
+  .overlay-card { padding: 2rem 2.5rem; }
+  .overlay-card h2 { font-size: 2.2rem; }
+  .overlay-card p { font-size: 1.3rem; }
 }
 
-/* Extra small devices */
 @media (max-width: 380px) {
-  .name {
-    font-size: 2rem;
-  }
-
-  .score {
-    font-size: 3.8rem;
-  }
-
-  .current {
-    width: 75%;
-  }
-
-  .current-score {
-    font-size: 2rem;
-  }
-
-  .btn {
-    font-size: 1.2rem;
-    padding: 0.5rem 1.4rem;
-  }
-
-  .btn::first-letter {
-    font-size: 1.5rem;
-  }
-
-  .dice {
-    height: 4.5rem;
-    top: 22rem;
-  }
+  .name { font-size: 2rem; }
+  .score { font-size: 3.8rem; }
+  .current { width: 75%; }
+  .current-score { font-size: 1.9rem; }
+  .btn { font-size: 1.1rem; padding: 0.4rem 1.2rem; }
+  .btn::first-letter { font-size: 1.4rem; }
+  .dice { height: 4.5rem; top: 21rem; }
+  .dice--second { height: 3.8rem; top: 21rem; left: calc(50% + 4rem); }
+  .top-bar { font-size: 0.9rem; }
+  .setting select, .setting span { font-size: 0.9rem; }
 }
 
-/* Landscape orientation on small screens: revert to row but compact */
 @media (max-width: 600px) and (orientation: landscape) {
-  main {
-    flex-direction: row;
-    height: 95vh;
-  }
-
-  .player {
-    padding: 1.5rem 0.5rem;
-  }
-
-  .player:first-child {
-    border-bottom: none;
-    border-right: 1px solid rgba(255, 255, 255, 0.3);
-  }
-
-  .name {
-    font-size: 2rem;
-  }
-
-  .score {
-    font-size: 3.5rem;
-  }
-
-  .current {
-    width: 80%;
-    padding: 0.8rem;
-  }
-
-  .dice {
-    height: 5rem;
-    top: 8rem;
-    left: 50%;
-  }
-
-  .btn--new {
-    top: 1.5rem;
-    left: 50%;
-  }
-
-  .btn--roll {
-    bottom: 7rem;
-    left: 50%;
-  }
-
-  .btn--hold {
-    bottom: 2rem;
-    left: 50%;
-  }
+  main { flex-direction: row; height: 95vh; }
+  .player { padding: 3.5rem 0.5rem 0.5rem; }
+  .player:first-of-type { border-bottom: none; border-right: 1px solid rgba(255, 255, 255, 0.3); }
+  .name { font-size: 2rem; }
+  .score { font-size: 3.5rem; }
+  .current { width: 80%; padding: 0.6rem; }
+  .dice { height: 5rem; top: 9rem; }
+  .dice--second { height: 4rem; top: 9rem; left: calc(50% + 4.5rem); }
+  .btn--new { top: 5rem; }
+  .btn--roll { bottom: 7rem; }
+  .btn--hold { bottom: 2rem; }
+  .btn--undo { bottom: 11.5rem; font-size: 1rem; padding: 0.3rem 0.8rem; }
+  .timer { top: 5.5rem; }
 }
