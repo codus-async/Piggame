@@ -140,11 +140,12 @@ const TABLE_DEPTH = 1.56;
 const TRAY_WIDTH = 2.6;
 const TRAY_DEPTH = 1.24;
 const DIE_SEPARATION = 0.61;
-const SETTLE_MS = 240;
+const SETTLE_MS = 360;
 const TABLE_TOP_Y = -0.59;
 const TABLE_RIM_Y = -0.596;
 const TRAY_RIM_Y = -0.562;
 const TRAY_PLATE_Y = -0.55;
+const DIE_BASE_Y = TRAY_PLATE_Y + 0.49;
 const PIG_X = 1.86;
 const PIG_Z = -0.18;
 const COIN_X = 1.84;
@@ -217,16 +218,6 @@ interface PigRuntime {
   animMagnitude: number;
 }
 
-interface RingRuntime {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
-  start: number;
-  duration: number;
-  maxScale: number;
-  maxOpacity: number;
-  color: THREE.Color;
-}
-
 function readColor(
   styles: CSSStyleDeclaration,
   name: string,
@@ -296,10 +287,6 @@ function flatRoundedRectGeometry(
   return geometry;
 }
 
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
-}
-
 export function createDiceScene(
   canvas: HTMLCanvasElement,
 ): DiceSceneHandle | null {
@@ -318,18 +305,30 @@ export function createDiceScene(
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(24, 2.6, 0.1, 30);
   camera.position.set(0, 1.98, 3.9);
   camera.lookAt(0, -0.08, 0);
 
-  // Cheap, shadowless lighting: looks good on the tabletop and keeps mobile
-  // GPUs cool. No shadow maps are rendered.
+  // Broad fill keeps the die readable while the key light gives it a grounded
+  // contact shadow on the tray.
   const hemi = new THREE.HemisphereLight(0xffffff, 0x8b8b95, 1.5);
   scene.add(hemi);
   const key = new THREE.DirectionalLight(0xffffff, 2.35);
   key.position.set(2.6, 4.6, 4);
+  key.castShadow = true;
+  key.shadow.mapSize.set(512, 512);
+  key.shadow.camera.left = -3.2;
+  key.shadow.camera.right = 3.2;
+  key.shadow.camera.top = 2.4;
+  key.shadow.camera.bottom = -2.4;
+  key.shadow.camera.near = 0.1;
+  key.shadow.camera.far = 12;
+  key.shadow.bias = -0.00035;
+  key.shadow.radius = 5;
   scene.add(key);
   const fill = new THREE.DirectionalLight(0xffffff, 0.7);
   fill.position.set(-3, 1.4, 2.4);
@@ -353,26 +352,18 @@ export function createDiceScene(
   const tableRimGeo = trackGeo(
     flatRoundedRectGeometry(TABLE_WIDTH + 0.08, TABLE_DEPTH + 0.08, 0.32),
   );
-  const tableRimMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: theme.tableRim,
-      toneMapped: false,
-    }),
-  );
+  const tableRimMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.tableRim, roughness: 0.82 }));
   const tableRim = new THREE.Mesh(tableRimGeo, tableRimMat);
+  tableRim.receiveShadow = true;
   tableRim.position.y = TABLE_RIM_Y;
   scene.add(tableRim);
 
   const tableGeo = trackGeo(
     flatRoundedRectGeometry(TABLE_WIDTH, TABLE_DEPTH, 0.28),
   );
-  const tableMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: theme.tableSurface,
-      toneMapped: false,
-    }),
-  );
+  const tableMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.tableSurface, roughness: 0.86 }));
   const table = new THREE.Mesh(tableGeo, tableMat);
+  table.receiveShadow = true;
   table.position.y = TABLE_TOP_Y;
   scene.add(table);
 
@@ -380,58 +371,21 @@ export function createDiceScene(
   // whole tray can react to rolls and impacts.
   const trayGroup = new THREE.Group();
   const rimGeo = trackGeo(flatRoundedRectGeometry(TRAY_WIDTH, TRAY_DEPTH, 0.2));
-  const rimMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: theme.trayRim,
-      toneMapped: false,
-    }),
-  );
+  const rimMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.trayRim, roughness: 0.7 }));
   const rim = new THREE.Mesh(rimGeo, rimMat);
+  rim.receiveShadow = true;
   rim.position.y = TRAY_RIM_Y;
   trayGroup.add(rim);
 
   const plateGeo = trackGeo(
     flatRoundedRectGeometry(TRAY_WIDTH - 0.07, TRAY_DEPTH - 0.07, 0.17),
   );
-  const plateMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: theme.traySurface,
-      toneMapped: false,
-    }),
-  );
+  const plateMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.traySurface, roughness: 0.8 }));
   const plate = new THREE.Mesh(plateGeo, plateMat);
+  plate.receiveShadow = true;
   plate.position.y = TRAY_PLATE_Y;
   trayGroup.add(plate);
   scene.add(trayGroup);
-
-  // Shockwave rings expand across the tray when a roll lands or a result fires.
-  const ringGeo = trackGeo(new THREE.RingGeometry(0.42, 0.5, 40));
-  ringGeo.rotateX(-Math.PI / 2);
-  const rings: RingRuntime[] = [];
-  for (let i = 0; i < 3; i += 1) {
-    const mat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: theme.accent,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    );
-    const mesh = new THREE.Mesh(ringGeo, mat);
-    mesh.position.set(0, TRAY_PLATE_Y + 0.01, 0);
-    mesh.visible = false;
-    scene.add(mesh);
-    rings.push({
-      mesh,
-      mat,
-      start: -1,
-      duration: 560,
-      maxScale: 4.4,
-      maxOpacity: 0.55,
-      color: theme.accent.clone(),
-    });
-  }
 
   // Shared geometries/materials: two low-poly rounded dice with geometric pips.
   const dieGeo = trackGeo(new RoundedBoxGeometry(0.98, 0.98, 0.98, 3, 0.13));
@@ -468,7 +422,9 @@ export function createDiceScene(
         metalness: 0,
       }),
     );
-    group.add(new THREE.Mesh(dieGeo, bodyMat));
+    const bodyMesh = new THREE.Mesh(dieGeo, bodyMat);
+    bodyMesh.castShadow = true;
+    group.add(bodyMesh);
 
     for (let value = 1; value <= 6; value += 1) {
       const basis = FACE_BASES[value];
@@ -495,7 +451,8 @@ export function createDiceScene(
     }
 
     group.visible = false;
-    scene.add(group);
+    // Keep the game reactions available without adding pig decorations to the
+    // dice stage.
 
     diceRts.push({
       group,
@@ -613,7 +570,6 @@ export function createDiceScene(
     const halo = new THREE.Mesh(haloGeo, haloMat);
     halo.position.set(baseX, TABLE_TOP_Y + 0.006, PIG_Z);
     halo.visible = false;
-    scene.add(halo);
 
     const coins: THREE.Mesh[] = [];
     for (let i = 0; i < COIN_COUNT; i += 1) {
@@ -624,7 +580,6 @@ export function createDiceScene(
         COIN_Z,
       );
       coin.visible = false;
-      scene.add(coin);
       coins.push(coin);
     }
 
@@ -671,11 +626,6 @@ export function createDiceScene(
   let trayKickStart = -1;
   let trayKickDuration = 420;
   let trayKickStrength = 0;
-  let trayPulseStart = -1;
-  let trayPulseDuration = 650;
-  let trayPulseStrength = 0;
-  const trayPulseColor = new THREE.Color();
-
   let running = false;
   let disposed = false;
   let rafId = 0;
@@ -748,10 +698,11 @@ export function createDiceScene(
     strength: number,
     duration = 650,
   ): void {
-    trayPulseColor.copy(color);
-    trayPulseStrength = strength;
-    trayPulseDuration = duration;
-    trayPulseStart = now;
+    // Turn changes and results no longer add a glow to the dice table.
+    void now;
+    void color;
+    void strength;
+    void duration;
   }
 
   function triggerTrayKick(
@@ -769,25 +720,11 @@ export function createDiceScene(
     color: THREE.Color,
     options: { maxScale?: number; maxOpacity?: number; duration?: number; delay?: number } = {},
   ): void {
-    const startAt = now + (options.delay ?? 0);
-    let target = rings.find(
-      ring => ring.start < 0 || now >= ring.start + ring.duration,
-    );
-    if (!target) {
-      target = rings.reduce((oldest, ring) =>
-        ring.start < oldest.start ? ring : oldest,
-      );
-    }
-    target.color.copy(color);
-    target.mat.color.copy(color);
-    target.start = startAt;
-    target.duration = options.duration ?? 560;
-    target.maxScale = options.maxScale ?? 4.4;
-    target.maxOpacity = options.maxOpacity ?? 0.55;
-    if (startAt > now) {
-      target.mesh.visible = false;
-      target.mat.opacity = 0;
-    }
+    // Result feedback stays in the game UI; the 3D stage remains focused on
+    // die motion and its contact shadows.
+    void now;
+    void color;
+    void options;
   }
 
   function triggerPig(
@@ -995,18 +932,27 @@ export function createDiceScene(
       if (rt.mode === 'tumble') {
         active = true;
         if (dt > 0) {
+          // Angular inertia fades over the roll instead of spinning at one
+          // constant speed until the result suddenly arrives.
+          const elapsed = (now - rt.tumbleStart) / 1000;
+          const inertia = Math.exp(-elapsed * 0.62);
           tmpEuler.set(
-            rt.angularX * dt,
-            rt.angularY * dt,
-            rt.angularZ * dt,
+            rt.angularX * inertia * dt,
+            rt.angularY * inertia * dt,
+            rt.angularZ * inertia * dt,
           );
           tmpQuat.setFromEuler(tmpEuler);
           rt.group.quaternion.multiply(tmpQuat).normalize();
         }
         const elapsed = (now - rt.tumbleStart) / 1000;
-        rt.group.position.y = Math.abs(Math.sin(elapsed * rt.bounceFreq)) * 0.24;
+        const bounceEnvelope = Math.exp(-elapsed * 1.25);
+        rt.group.position.y =
+          DIE_BASE_Y +
+          Math.abs(Math.sin(elapsed * rt.bounceFreq + rt.driftPhase)) *
+          0.14 *
+          bounceEnvelope;
         rt.group.position.x =
-          rt.baseX + Math.sin(elapsed * 2.4 + rt.driftPhase) * 0.045;
+          rt.baseX + Math.sin(elapsed * 2.1 + rt.driftPhase) * 0.035 * bounceEnvelope;
       } else if (rt.mode === 'settle') {
         active = true;
         const t = Math.min(1, (now - rt.settleStart) / SETTLE_MS);
@@ -1016,12 +962,14 @@ export function createDiceScene(
           rt.targetQuat,
           eased,
         );
-        rt.group.position.y = Math.sin(Math.PI * eased) * 0.2;
+        const startY = Math.max(DIE_BASE_Y, rt.settleFromY);
+        rt.group.position.y =
+          startY + (DIE_BASE_Y - startY) * eased + Math.sin(Math.PI * eased) * 0.045;
         rt.group.position.x =
           rt.settleFromX + (rt.baseX - rt.settleFromX) * eased;
         if (t >= 1) {
           rt.group.quaternion.copy(rt.targetQuat);
-          rt.group.position.set(rt.baseX, 0, 0);
+          rt.group.position.set(rt.baseX, DIE_BASE_Y, 0);
           rt.mode = 'idle';
         }
       }
@@ -1044,44 +992,6 @@ export function createDiceScene(
     }
 
     // Tray accent pulse.
-    if (trayPulseStart >= 0) {
-      const t = (now - trayPulseStart) / trayPulseDuration;
-      if (t >= 1) {
-        trayPulseStart = -1;
-        rimMat.color.copy(theme.trayRim);
-        plateMat.color.copy(theme.traySurface);
-      } else {
-        active = true;
-        const strength = Math.sin(Math.PI * t) * trayPulseStrength;
-        rimMat.color.copy(theme.trayRim).lerp(trayPulseColor, strength);
-        plateMat.color
-          .copy(theme.traySurface)
-          .lerp(trayPulseColor, strength * 0.3);
-      }
-    }
-
-    // Expanding shockwave rings.
-    for (const ring of rings) {
-      if (ring.start < 0) continue;
-      if (now < ring.start) {
-        active = true;
-        continue;
-      }
-      const t = (now - ring.start) / ring.duration;
-      if (t >= 1) {
-        ring.start = -1;
-        ring.mesh.visible = false;
-        ring.mat.opacity = 0;
-        continue;
-      }
-      active = true;
-      const eased = easeOutCubic(t);
-      const scale = 0.55 + eased * ring.maxScale;
-      ring.mesh.visible = true;
-      ring.mesh.scale.set(scale, 1, scale);
-      ring.mat.opacity = Math.pow(1 - t, 1.35) * ring.maxOpacity;
-    }
-
     // Piggy banks, their turn halos and coin stacks.
     for (const pig of pigs) {
       if (pig.haloRestoreAt > 0 && now >= pig.haloRestoreAt && lastState) {
@@ -1168,7 +1078,7 @@ export function createDiceScene(
       if (rolling) {
         if (!rt.initialised) {
           rt.initialised = true;
-          rt.group.position.set(rt.baseX, 0, 0);
+          rt.group.position.set(rt.baseX, DIE_BASE_Y, 0);
         }
         if (rt.mode !== 'tumble') {
           rt.mode = 'tumble';
@@ -1188,7 +1098,7 @@ export function createDiceScene(
       if (!rt.initialised) {
         rt.initialised = true;
         rt.group.quaternion.copy(target);
-        rt.group.position.set(rt.baseX, 0, 0);
+        rt.group.position.set(rt.baseX, DIE_BASE_Y, 0);
         rt.targetValue = value;
         rt.targetQuat.copy(target);
         rt.mode = 'idle';
@@ -1313,8 +1223,7 @@ export function createDiceScene(
         }
         if (pig.animKind !== 'none') needsAnimation = true;
       }
-      if (trayKickStart >= 0 || trayPulseStart >= 0) needsAnimation = true;
-      if (rings.some(ring => ring.start >= 0)) needsAnimation = true;
+      if (trayKickStart >= 0) needsAnimation = true;
     }
 
     prevRolling = rolling;
