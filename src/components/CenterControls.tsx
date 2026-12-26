@@ -1,8 +1,6 @@
-import { useEffect, useRef } from 'react';
 import { Dices, PiggyBank, Timer, Undo2 } from 'lucide-react';
 import type { EngineEventType, MatchPhase, Seat } from '@shared/types';
 import { Button } from '@/components/ui/button';
-import { playOnce } from '@/lib/motion';
 import { Die, type DieAnimation } from './Die';
 import { Dice3DStage, type Dice3DPlayer } from './Dice3DStage';
 
@@ -60,39 +58,6 @@ export function CenterControls({
   onHold,
   onUndo,
 }: CenterControlsProps) {
-  const burstRef = useRef<HTMLSpanElement>(null);
-  const burstAnimRef = useRef<Animation | null>(null);
-  const seenEventSeqRef = useRef(eventSeq);
-
-  // DOM-side result ripple for the SVG fallback and reduced-motion users.
-  // (The 3D tabletop renders its own shockwave rings on the WebGL layer.)
-  useEffect(() => {
-    if (eventSeq === seenEventSeqRef.current) return;
-    seenEventSeqRef.current = eventSeq;
-    if (!eventType || eventType === 'matchStart' || eventType === 'rematch') {
-      return;
-    }
-    const danger = eventType === 'bust' || eventType === 'snakeEyes';
-    const big = eventType === 'win' || eventType === 'hold' || eventType === 'snakeEyes';
-    burstAnimRef.current?.cancel();
-    burstAnimRef.current = playOnce(
-      burstRef.current,
-      [
-        { opacity: 0, transform: 'scale(0.42)' },
-        { opacity: danger ? 0.7 : 0.5, transform: 'scale(0.72)', offset: 0.18 },
-        {
-          opacity: 0,
-          transform: `scale(${big ? 1.5 : 1.2})`,
-        },
-      ],
-      { duration: big ? 640 : 480, easing: 'cubic-bezier(0.16, 0.8, 0.3, 1)' },
-    );
-  }, [eventSeq, eventType]);
-
-  useEffect(() => {
-    return () => burstAnimRef.current?.cancel();
-  }, []);
-
   const timerPct =
     timer.totalSeconds > 0
       ? Math.max(0, Math.min(1, timer.seconds / timer.totalSeconds))
@@ -139,12 +104,6 @@ export function CenterControls({
         data-result={dangerEvent ? 'danger' : eventSeq > 0 ? 'accent' : undefined}
         data-count={dice.length}
       >
-        <span
-          ref={burstRef}
-          className="pig-stage-burst"
-          data-kind={dangerEvent ? 'danger' : 'accent'}
-          aria-hidden="true"
-        />
         <Dice3DStage
           dice={dice}
           rolling={rolling}

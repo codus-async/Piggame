@@ -451,8 +451,7 @@ export function createDiceScene(
     }
 
     group.visible = false;
-    // Keep the game reactions available without adding pig decorations to the
-    // dice stage.
+    scene.add(group);
 
     diceRts.push({
       group,
@@ -556,7 +555,8 @@ export function createDiceScene(
     group.position.set(baseX, TABLE_TOP_Y, PIG_Z);
     group.rotation.y = baseRotY;
     group.scale.setScalar(PIG_BASE_SCALE);
-    scene.add(group);
+    // Pig motion remains available to the game state, without drawing pigs on
+    // the dice stage.
 
     const haloMat = trackMat(
       new THREE.MeshBasicMaterial({

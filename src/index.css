@@ -877,59 +877,6 @@ button.pig-name:hover {
   justify-content: center;
 }
 
-.pig-dice-stage::before {
-  content: '';
-  position: absolute;
-  inset: 6% 10%;
-  z-index: 0;
-  border-radius: 999px;
-  background: radial-gradient(
-    ellipse at center,
-    color-mix(in srgb, var(--primary) 13%, transparent),
-    transparent 70%
-  );
-  opacity: 0.55;
-  transition: opacity 0.25s ease;
-  pointer-events: none;
-}
-
-.pig-dice-stage[data-rolling]::before {
-  opacity: 1;
-  animation: pig-stage-breathe 0.8s ease-in-out infinite;
-}
-
-.pig-dice-stage[data-result='danger']::before {
-  background: radial-gradient(
-    ellipse at center,
-    color-mix(in srgb, var(--pig-danger) 22%, transparent),
-    transparent 70%
-  );
-}
-
-.pig-stage-burst {
-  --burst: var(--primary);
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  z-index: 3;
-  width: 150px;
-  height: 150px;
-  margin: -75px 0 0 -75px;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--burst) 55%, transparent),
-    transparent 68%
-  );
-  opacity: 0;
-  pointer-events: none;
-  will-change: transform, opacity;
-}
-
-.pig-stage-burst[data-kind='danger'] {
-  --burst: var(--pig-danger);
-}
-
 .pig-dice-fallback {
   position: relative;
   z-index: 1;
@@ -2856,7 +2803,6 @@ button.pig-name {
   .pig-timer-value,
   .pig-presence-dot,
   .pig-current-dot,
-  .pig-dice-stage[data-rolling]::before,
   .pig-action-btn--roll[data-busy='true'] .pig-action-icon,
   .pig-action-btn--roll[data-busy='true']::after,
   .pig-connecting-spinner::after {
