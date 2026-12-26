@@ -66,6 +66,12 @@ The repository's Vercel frontend (`https://piggame-bice.vercel.app`) can use a C
 4. Verify from the Vercel URL: create a room, join from a second browser, and confirm the WebSocket URL is `wss://<worker-host>/api/rooms/<CODE>/socket` with no CORS errors in the console.
 5. On a second physical device, open the invite link and check the online roll/hold feedback: the dice should start tumbling and sounds should play immediately while the authoritative result arrives; higher network latency only delays the result, not the input feedback. Also open Settings and Activity once to confirm menus render and close quickly, and confirm focus/Escape behavior.
 
+## 3D dice checks
+
+- With WebGL enabled, the `.pig-dice-canvas[data-ready="true"]` canvas fades in over the SVG slots; the SVG dice stay in the DOM (with their `Die showing N` labels) for accessibility and stop animating once hidden. In a reduced-motion or WebGL-less browser the canvas is not mounted and the SVG fallback stays visible.
+- Roll locally and online: dice tumble continuously while the action is pending, then settle onto the authoritative face value (`1`–`6`) with the same result shown in the DOM labels. One-die and two-dice configurations, bust tint, light/dark themes and accent changes should update the scene; idle frames should not keep a `requestAnimationFrame` loop running.
+- After switching away from the board the renderer is disposed without console errors or lingering WebGL contexts.
+
 ## Notes
 
 - The installed Wrangler prints an advisory banner recommending Cloudflare's `cf` CLI; the project scripts intentionally continue to use Wrangler, which is already configured and does not require switching CLIs.

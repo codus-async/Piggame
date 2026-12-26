@@ -6,7 +6,7 @@ Recreate the two-panel Pig board as reusable React components with shadcn/ui pri
 
 ## Components
 
-- `src/components/Die.tsx` — crisp SVG dice with pips (1 highlighted in the accent colour), tumbling animation while rolling and a bust tint.
+- `src/components/Die.tsx` + `src/components/Dice3DStage.tsx` — the dice stage lazy-loads a Three.js scene (`src/three/diceScene.ts`) for rounded 3D dice with procedural tumbling and a settle to the authoritative face; the SVG dice remain in the DOM for accessibility (1 pip highlighted in the accent colour) and as the fallback when WebGL is unavailable or reduced motion is preferred.
 - `src/components/PlayerPanel.tsx` — one half of the board:
   - Editable inline name (Enter/blur commits, Escape reverts, sanitized by the engine); AI seats, opponents and offline states are not editable.
   - Presence dot when supplied (online seat available/offline/waiting).

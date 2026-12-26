@@ -10,7 +10,7 @@ Local two-player and vs-AI modes are fully offline. Online rooms share the same 
 - **Modes** — local two-player, vs AI (Easy / Medium / Hard), and online rooms for two players.
 - **Turn timer** — off or 15 / 30 / 45 / 60 seconds; local auto-holds/skips on expiry, online uses server deadlines and Durable Object alarms.
 - **Undo** — once per turn for safe rolls in local/AI play (not available online).
-- **Interface** — seamless split board with centered floating dice and Roll/Hold/Undo controls, inline editable names, SVG dice, Web Audio sound effects, confetti, light/dark themes, and four accents (Rose, Zinc, Blue, Emerald).
+- **Interface** - seamless split board with centered floating 3D dice (Three.js with SVG fallback), Roll/Hold/Undo controls, inline editable names, Web Audio sound effects, confetti, light/dark themes, and four accents (Rose, Zinc, Blue, Emerald).
 - **Activity dialog** — turn history, match + lifetime stats, and rules in one tabbed dialog.
 - **Persistence** — local game state, preferences, history and stats survive refresh via `localStorage` (with migrations from older saved versions).
 - **Keyboard shortcuts** — `R` roll, `Space` hold, `U` undo, `N` new game, `S` settings, `M` mute, `Esc` close overlays (plus `H`/`Enter` where applicable).
@@ -72,7 +72,8 @@ The frontend defaults to same-origin `/api` calls. To keep the frontend on Verce
 - The Online room lobby shows the measured WebSocket round-trip latency. A phone on another network can have noticeably higher latency than two tabs on the same laptop; this readout helps distinguish network distance from UI delay.
 - The client pings every 20 seconds, refreshes its clock offset from the pong midpoint, and probes on focus/visibility changes. If a mobile socket goes stale after sleep, it reconnects automatically.
 - The server broadcasts each action before waiting on alarm storage, and skips redundant alarm writes when no turn timer is enabled. Timers only re-render when the visible second changes.
-- UI rendering is tuned for slower phones: Web Audio is warmed after the first gesture and created on a later task so it never blocks the tap; dice use a static CSS shadow instead of animated SVG filters; progress bars animate with `transform: scaleX`; confetti limits DPR/particle count; and Settings/dialogs use lightweight native controls and only mount their content when open.
+- UI rendering is tuned for slower phones: Web Audio is warmed after the first gesture and created on a later task so it never blocks the tap; the Three.js dice chunk is loaded lazily and only renders while tumbling or settling (static frames render on demand, DPR capped at 2, no shadow maps); the SVG fallback keeps static CSS shadows instead of animated filters; progress bars animate with `transform: scaleX`; confetti limits DPR/particle count; and Settings/dialogs use lightweight native controls and only mount their content when open.
+- The 3D dice scene falls back to SVG when WebGL is unavailable or `prefers-reduced-motion` is set, and follows theme/accent changes through the existing CSS variables.
 - Opening a dialog from touch/pointer skips synchronous focus movement (keyboard opens still move focus into the dialog), so the tap returns before an extra focus/layout pass; dialog transitions use cheap opacity/transform keyframes without blur filters.
 
 ## Architecture
@@ -84,7 +85,9 @@ shared/
   protocol.ts     Wire messages, snapshot type, validators, room codes
 src/
   App.tsx         Board orchestration for local/AI/online modes
-  components/     Board, dialogs, settings, activity, victory, confetti
+  components/     Board, 3D dice stage, dialogs, settings, activity, victory, confetti
+  three/
+    diceScene.ts    Imperative Three.js dice tray: tumble/settle animation, theme sync, dispose
   hooks/
     usePigGame.ts   Offline local/AI state machine + persistence + timers
     useOnlineGame.ts WebSocket session, reconnect, pending actions, clock sync
