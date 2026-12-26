@@ -167,13 +167,22 @@ function readColor(
 
 function readTheme(): ThemeColors {
   const styles = getComputedStyle(document.documentElement);
+  const accent = readColor(styles, '--pig-accent', '#e11d48');
   return {
     dieBg: readColor(styles, '--pig-die-bg', '#ffffff'),
     diePip: readColor(styles, '--pig-die-pip', '#18181b'),
     diePipOne: readColor(styles, '--pig-die-pip-one', '#e11d48'),
     bustBg: readColor(styles, '--pig-die-bust-bg', '#fff1f2'),
-    traySurface: readColor(styles, '--pig-surface', '#fafafa'),
-    trayRim: readColor(styles, '--pig-border-strong', '#d4d4d8'),
+    // A soft accent tint makes the tray readable against both the board
+    // background and the mobile center strip.
+    traySurface: readColor(styles, '--pig-surface', '#fafafa').lerp(
+      accent,
+      0.1,
+    ),
+    trayRim: readColor(styles, '--pig-border-strong', '#d4d4d8').lerp(
+      accent,
+      0.35,
+    ),
   };
 }
 
@@ -215,21 +224,20 @@ export function createDiceScene(
 
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMapping = THREE.NoToneMapping;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(24, 2.3, 0.1, 30);
-  camera.position.set(0, 1.75, 3.35);
+  camera.position.set(0, 1.72, 3.3);
   camera.lookAt(0, -0.04, 0);
 
   // Cheap, shadowless lighting: looks good on dice and keeps mobile GPUs cool.
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x8b8b95, 1.55);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8b8b95, 1.15);
   scene.add(hemi);
-  const key = new THREE.DirectionalLight(0xffffff, 2.35);
+  const key = new THREE.DirectionalLight(0xffffff, 1.55);
   key.position.set(2.6, 4.6, 4);
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.65);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.45);
   fill.position.set(-3, 1.4, 2.4);
   scene.add(fill);
 
@@ -424,7 +432,7 @@ export function createDiceScene(
           rt.group.quaternion.multiply(tmpQuat).normalize();
         }
         const elapsed = (now - rt.tumbleStart) / 1000;
-        rt.group.position.y = Math.abs(Math.sin(elapsed * rt.bounceFreq)) * 0.32;
+        rt.group.position.y = Math.abs(Math.sin(elapsed * rt.bounceFreq)) * 0.24;
         rt.group.position.x =
           rt.baseX + Math.sin(elapsed * 2.4 + rt.driftPhase) * 0.045;
       } else if (rt.mode === 'settle') {
