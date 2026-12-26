@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import { RotateCcw, Trash2 } from 'lucide-react';
 import {
   AlertDialog,
@@ -18,10 +18,14 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { MatchState, PlayerStats, Seat } from '@shared/types';
 
 type ActivityTab = 'history' | 'stats' | 'rules';
+const ACTIVITY_TABS: Array<{ value: ActivityTab; label: string }> = [
+  { value: 'history', label: 'History' },
+  { value: 'stats', label: 'Stats' },
+  { value: 'rules', label: 'Rules' },
+];
 
 interface ActivityDialogProps {
   open: boolean;
@@ -151,29 +155,59 @@ export function ActivityDialog({
   const [tab, setTab] = useState<ActivityTab>('history');
   const biggestTurnSeat: Seat = match.stats.biggestTurnSeat;
 
+  const handleTabKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ): void => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    const nextIndex =
+      (index + (event.key === 'ArrowRight' ? 1 : -1) + ACTIVITY_TABS.length) %
+      ACTIVITY_TABS.length;
+    setTab(ACTIVITY_TABS[nextIndex].value);
+    const tabs =
+      event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    tabs?.[nextIndex]?.focus();
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="pig-dialog pig-dialog--activity">
-        <Tabs
-          value={tab}
-          onValueChange={value => setTab(value as ActivityTab)}
-          className="gap-0"
-        >
-          <div className="pig-activity-head">
-            <div className="min-w-0">
-              <DialogTitle className="pig-dialog-title">Activity</DialogTitle>
-              <DialogDescription className="sr-only">
-                Match history, statistics, rules and keyboard shortcuts.
-              </DialogDescription>
-            </div>
-            <TabsList className="pig-activity-tabs" aria-label="Activity sections">
-              <TabsTrigger value="history">History</TabsTrigger>
-              <TabsTrigger value="stats">Stats</TabsTrigger>
-              <TabsTrigger value="rules">Rules</TabsTrigger>
-            </TabsList>
+        <div className="pig-activity-head">
+          <div className="min-w-0">
+            <DialogTitle className="pig-dialog-title">Activity</DialogTitle>
+            <DialogDescription className="sr-only">
+              Match history, statistics, rules and keyboard shortcuts.
+            </DialogDescription>
           </div>
+          <div className="pig-activity-tabs" role="tablist" aria-label="Activity sections">
+            {ACTIVITY_TABS.map((item, index) => (
+              <button
+                key={item.value}
+                type="button"
+                role="tab"
+                id={`pig-activity-tab-${item.value}`}
+                className="pig-activity-tab"
+                data-active={tab === item.value}
+                aria-selected={tab === item.value}
+                aria-controls={`pig-activity-panel-${item.value}`}
+                tabIndex={tab === item.value ? 0 : -1}
+                onClick={() => setTab(item.value)}
+                onKeyDown={event => handleTabKeyDown(event, index)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-          <TabsContent value="history" className="mt-3">
+        {tab === 'history' && (
+          <div
+            id="pig-activity-panel-history"
+            role="tabpanel"
+            aria-labelledby="pig-activity-tab-history"
+            className="pig-activity-panel"
+          >
             {match.history.length === 0 ? (
               <p className="pig-history-empty">
                 No activity yet. Roll the dice to get things started.
@@ -215,9 +249,16 @@ export function ActivityDialog({
                 </Button>
               )}
             </div>
-          </TabsContent>
+          </div>
+        )}
 
-          <TabsContent value="stats" className="mt-3">
+        {tab === 'stats' && (
+          <div
+            id="pig-activity-panel-stats"
+            role="tabpanel"
+            aria-labelledby="pig-activity-tab-stats"
+            className="pig-activity-panel"
+          >
             <div className="pig-stats-grid">
               <div className="pig-stat-card pig-stat-card--wide">
                 <h3>This match</h3>
@@ -279,12 +320,19 @@ export function ActivityDialog({
                 </AlertDialog>
               )}
             </div>
-          </TabsContent>
+          </div>
+        )}
 
-          <TabsContent value="rules" className="mt-3">
+        {tab === 'rules' && (
+          <div
+            id="pig-activity-panel-rules"
+            role="tabpanel"
+            aria-labelledby="pig-activity-tab-rules"
+            className="pig-activity-panel"
+          >
             <RulesPanel match={match} online={online} />
-          </TabsContent>
-        </Tabs>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

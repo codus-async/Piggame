@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ActivityDialog } from '@/components/ActivityDialog';
 import { CenterControls, type DieView } from '@/components/CenterControls';
@@ -21,7 +21,7 @@ import {
 import { Toaster } from '@/components/ui/sonner';
 import { useOnlineGame } from '@/hooks/useOnlineGame';
 import { usePigGame } from '@/hooks/usePigGame';
-import { sfx, unlockSfx } from '@/lib/audio';
+import { sfx, warmSfx } from '@/lib/audio';
 import { stopConfetti } from '@/lib/confetti';
 import { readRoomFromLocation } from '@/lib/online/client';
 import { loadLocalState } from '@/lib/storage';
@@ -99,15 +99,15 @@ export default function App() {
     viewMatch.players[1].name,
   ];
 
-  // Unlock Web Audio on the first user gesture so the first roll sound does
-  // not delay the visual dice feedback on mobile devices.
+  // Warm up Web Audio after the first gesture while the browser is idle, so
+  // creating the AudioContext never stalls the tap or the first Roll.
   useEffect(() => {
-    const unlock = (): void => unlockSfx();
-    window.addEventListener('pointerdown', unlock, { capture: true, once: true });
-    window.addEventListener('keydown', unlock, { capture: true, once: true });
+    const warm = (): void => warmSfx();
+    window.addEventListener('pointerdown', warm, { capture: true, once: true, passive: true });
+    window.addEventListener('keydown', warm, { capture: true, once: true });
     return () => {
-      window.removeEventListener('pointerdown', unlock, { capture: true });
-      window.removeEventListener('keydown', unlock, { capture: true });
+      window.removeEventListener('pointerdown', warm, { capture: true });
+      window.removeEventListener('keydown', warm, { capture: true });
     };
   }, []);
 
@@ -216,13 +216,16 @@ export default function App() {
     if (!onlineView) local.undo();
   };
 
-  const handleRename = (seat: Seat, name: string): void => {
-    if (onlineView) {
-      if (seat === online.seat) online.renamePlayer(name);
-      return;
-    }
-    local.renamePlayer(seat, name);
-  };
+  const handleRename = useCallback(
+    (seat: Seat, name: string): void => {
+      if (online.active) {
+        if (seat === online.seat) online.renamePlayer(name);
+        return;
+      }
+      local.renamePlayer(seat, name);
+    },
+    [online.active, online.seat, online.renamePlayer, local.renamePlayer],
+  );
 
   const handleConfigPatch = (patch: Partial<GameConfig>): void => {
     if (onlineView) online.updateSettings(patch);

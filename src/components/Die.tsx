@@ -55,6 +55,7 @@ export function Die({ value, bust = false, dim = false, animation = 'none', tumb
       data-dim={dim}
       data-animation={animation}
       data-tumble={tumble || undefined}
+      data-placeholder={placeholder || undefined}
     >
       <svg
         viewBox="0 0 100 100"

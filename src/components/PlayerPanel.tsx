@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Pencil } from 'lucide-react';
 import type { Seat } from '@shared/types';
 import { Button } from '@/components/ui/button';
@@ -23,7 +23,7 @@ interface PlayerPanelProps {
   animateCurrentKey?: number;
 }
 
-export function PlayerPanel({
+export const PlayerPanel = memo(function PlayerPanel({
   seat,
   name,
   score,
@@ -44,6 +44,8 @@ export function PlayerPanel({
   const skipCommitRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const currentRef = useRef<HTMLDivElement>(null);
+  const bumpAnimationRef = useRef<Animation | null>(null);
+  const didMountRef = useRef(false);
 
   useEffect(() => {
     if (!editing) setDraft(name);
@@ -58,12 +60,32 @@ export function PlayerPanel({
 
   useEffect(() => {
     if (animateCurrentKey === undefined) return;
+    // Skip the initial mount so loading a saved game does not animate.
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
     const node = currentRef.current;
     if (!node) return;
-    node.classList.remove('pig-current-bump');
-    void node.offsetWidth;
-    node.classList.add('pig-current-bump');
+    bumpAnimationRef.current?.cancel();
+    if (typeof node.animate === 'function') {
+      bumpAnimationRef.current = node.animate(
+        [
+          { transform: 'scale(1)' },
+          { transform: 'scale(1.06)', offset: 0.4 },
+          { transform: 'scale(1)' },
+        ],
+        { duration: 220, easing: 'ease-out' },
+      );
+    } else {
+      node.classList.remove('pig-current-bump');
+      node.classList.add('pig-current-bump');
+    }
   }, [animateCurrentKey]);
+
+  useEffect(() => {
+    return () => bumpAnimationRef.current?.cancel();
+  }, []);
 
   const startEditing = (): void => {
     if (!canRename) return;
@@ -115,8 +137,14 @@ export function PlayerPanel({
       aria-current={active ? 'true' : undefined}
     >
       <div className="pig-progress" aria-hidden="true">
-        <div className="pig-progress-pending" style={{ width: `${pendingPct}%` }} />
-        <div className="pig-progress-banked" style={{ width: `${bankedPct}%` }} />
+        <div
+          className="pig-progress-pending"
+          style={{ transform: `scaleX(${pendingPct / 100})` }}
+        />
+        <div
+          className="pig-progress-banked"
+          style={{ transform: `scaleX(${bankedPct / 100})` }}
+        />
       </div>
 
       <div className="pig-player-info">
@@ -187,4 +215,4 @@ export function PlayerPanel({
       </div>
     </section>
   );
-}
+});

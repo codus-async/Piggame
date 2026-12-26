@@ -20,6 +20,11 @@ export function prefersReducedMotion(): boolean {
   );
 }
 
+function clearCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
 export function stopConfetti(): void {
   if (typeof window === 'undefined') return;
   if (rafId !== null) {
@@ -29,7 +34,7 @@ export function stopConfetti(): void {
   const canvas = document.getElementById('confetti-canvas') as HTMLCanvasElement | null;
   if (canvas) {
     const ctx = canvas.getContext('2d');
-    ctx?.clearRect(0, 0, canvas.width, canvas.height);
+    if (ctx) clearCanvas(canvas, ctx);
   }
 }
 
@@ -42,15 +47,17 @@ export function launchConfetti(): void {
 
   stopConfetti();
 
-  const dpr = window.devicePixelRatio || 1;
+  // Cap the backing-store resolution: full 3x phone canvases are costly to
+  // clear every frame while the victory dialog animates above them.
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const width = window.innerWidth;
   const height = window.innerHeight;
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
 
   const colors = ['#e11d48', '#2563eb', '#059669', '#f59e0b', '#71717a', '#18181b'];
-  const particles: Particle[] = Array.from({ length: 100 }, () => ({
+  const count = width < 680 ? 64 : 90;
+  const particles: Particle[] = Array.from({ length: count }, () => ({
     x: Math.random() * width,
     y: -20 - Math.random() * height * 0.35,
     w: 6 + Math.random() * 5,
@@ -64,7 +71,7 @@ export function launchConfetti(): void {
   }));
 
   const frame = (): void => {
-    ctx.clearRect(0, 0, width, height);
+    clearCanvas(canvas, ctx);
     let alive = 0;
     for (const particle of particles) {
       if (particle.life <= 0) continue;
@@ -75,19 +82,18 @@ export function launchConfetti(): void {
       particle.rotation += particle.vr;
       particle.vy += 0.04;
 
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, particle.life / 40);
-      ctx.translate(particle.x, particle.y);
+      ctx.setTransform(dpr, 0, 0, dpr, particle.x * dpr, particle.y * dpr);
       ctx.rotate(particle.rotation);
+      ctx.globalAlpha = Math.min(1, particle.life / 40);
       ctx.fillStyle = particle.color;
       ctx.fillRect(-particle.w / 2, -particle.h / 2, particle.w, particle.h);
-      ctx.restore();
     }
     if (alive > 0) {
       rafId = requestAnimationFrame(frame);
     } else {
       rafId = null;
-      ctx.clearRect(0, 0, width, height);
+      ctx.globalAlpha = 1;
+      clearCanvas(canvas, ctx);
     }
   };
   rafId = requestAnimationFrame(frame);
