@@ -232,12 +232,12 @@ export function createDiceScene(
   camera.lookAt(0, -0.04, 0);
 
   // Cheap, shadowless lighting: looks good on dice and keeps mobile GPUs cool.
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x8b8b95, 1.15);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8b8b95, 1.5);
   scene.add(hemi);
-  const key = new THREE.DirectionalLight(0xffffff, 1.55);
+  const key = new THREE.DirectionalLight(0xffffff, 2.35);
   key.position.set(2.6, 4.6, 4);
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.45);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.7);
   fill.position.set(-3, 1.4, 2.4);
   scene.add(fill);
 
@@ -588,6 +588,7 @@ export function createDiceScene(
       rimMat.dispose();
       plateMat.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
     },
   };
 }
