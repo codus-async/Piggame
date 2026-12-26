@@ -188,7 +188,9 @@ export function SettingsPopover({
     }
   }
 
-  const panel = (
+  let panel: ReactNode = null;
+  if (open) {
+    panel = (
     <div
       ref={panelRef}
       className="pig-settings-content"
@@ -448,7 +450,8 @@ export function SettingsPopover({
         </div>
       </div>
     </div>
-  );
+    );
+  }
 
   return (
     <>

@@ -72,6 +72,10 @@ export function OnlineDialog({
     setCopied(null);
   }, [roomCode]);
 
+  // Closed dialogs are still called on every parent render; skip building the
+  // lobby / room markup until the user opens it.
+  if (!open) return null;
+
   const cleanName = (): string => {
     const clean = nameDraft.replace(/\s+/g, ' ').trim().slice(0, 16);
     const next = clean || name || 'Player 1';

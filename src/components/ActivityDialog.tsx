@@ -153,6 +153,9 @@ export function ActivityDialog({
   onResetStats,
 }: ActivityDialogProps) {
   const [tab, setTab] = useState<ActivityTab>('history');
+  // Bail out before building the tab panels, history list and rules markup
+  // when the dialog is closed. This component renders on every game update.
+  if (!open) return null;
   const biggestTurnSeat: Seat = match.stats.biggestTurnSeat;
 
   const handleTabKeyDown = (
