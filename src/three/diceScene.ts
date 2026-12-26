@@ -136,7 +136,6 @@ const FACE_TO_QUATERNION: Record<number, THREE.Quaternion> = {
 };
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
-const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const TABLE_WIDTH = 4.5;
 const TABLE_DEPTH = 2.04;
 const TRAY_WIDTH = 2.6;
@@ -178,6 +177,8 @@ interface DieRuntime {
   bodyMat: THREE.MeshStandardMaterial;
   pipMat: THREE.MeshStandardMaterial;
   oneMat: THREE.MeshStandardMaterial;
+  pipRimMat: THREE.MeshStandardMaterial;
+  oneRimMat: THREE.MeshStandardMaterial;
   mode: 'idle' | 'tumble' | 'settle';
   initialised: boolean;
   targetValue: number;
@@ -351,7 +352,7 @@ export function createDiceScene(
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.VSMShadowMap;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(24, 2.6, 0.1, 30);
@@ -481,12 +482,8 @@ export function createDiceScene(
   const dieGeo = trackGeo(new RoundedBoxGeometry(0.98, 0.98, 0.98, 6, 0.11));
   const pipGeo = trackGeo(new THREE.CircleGeometry(0.061, 16));
   const onePipGeo = trackGeo(new THREE.CircleGeometry(0.078, 18));
-  const pipRimGeo = trackGeo(
-    new THREE.CylinderGeometry(0.061, 0.082, 0.018, 16, 1, true),
-  );
-  const onePipRimGeo = trackGeo(
-    new THREE.CylinderGeometry(0.078, 0.098, 0.018, 18, 1, true),
-  );
+  const pipRimGeo = trackGeo(new THREE.RingGeometry(0.061, 0.083, 20));
+  const onePipRimGeo = trackGeo(new THREE.RingGeometry(0.078, 0.1, 20));
 
   const spinPresets: Array<[number, number, number]> = [
     [11.5, 8.2, 5.7],
@@ -517,6 +514,14 @@ export function createDiceScene(
         metalness: 0,
       }),
     );
+    const pipRimMat = trackMat(new THREE.MeshStandardMaterial({
+      color: theme.diePip.clone().lerp(theme.dieBg, 0.24),
+      roughness: 0.62,
+    }));
+    const oneRimMat = trackMat(new THREE.MeshStandardMaterial({
+      color: theme.diePipOne.clone().lerp(theme.dieBg, 0.2),
+      roughness: 0.62,
+    }));
     const bodyMesh = new THREE.Mesh(dieGeo, bodyMat);
     bodyMesh.castShadow = true;
     group.add(bodyMesh);
@@ -537,7 +542,7 @@ export function createDiceScene(
         );
         pip.position
           .copy(basis.normal)
-          .multiplyScalar(0.474)
+          .multiplyScalar(0.494)
           .addScaledVector(basis.u, (cx - 50) / 100)
           .addScaledVector(basis.v, -(cy - 50) / 100);
         pip.quaternion.copy(faceQuat);
@@ -545,14 +550,14 @@ export function createDiceScene(
 
         const bevel = new THREE.Mesh(
           isOne ? onePipRimGeo : pipRimGeo,
-          isOne ? oneMat : pipMat,
+          isOne ? oneRimMat : pipRimMat,
         );
         bevel.position
           .copy(basis.normal)
-          .multiplyScalar(0.481)
+          .multiplyScalar(0.492)
           .addScaledVector(basis.u, (cx - 50) / 100)
           .addScaledVector(basis.v, -(cy - 50) / 100);
-        bevel.quaternion.setFromUnitVectors(Y_AXIS, basis.normal);
+        bevel.quaternion.copy(faceQuat);
         group.add(bevel);
       }
     }
@@ -565,6 +570,8 @@ export function createDiceScene(
       bodyMat,
       pipMat,
       oneMat,
+      pipRimMat,
+      oneRimMat,
       mode: 'idle',
       initialised: false,
       targetValue: 5,
@@ -775,6 +782,8 @@ export function createDiceScene(
     rt.bodyMat.color.copy(body);
     rt.pipMat.color.copy(pip);
     rt.oneMat.color.copy(one);
+    rt.pipRimMat.color.copy(pip).lerp(body, 0.24);
+    rt.oneRimMat.color.copy(one).lerp(body, 0.2);
   }
 
   function applyPigPalette(pig: PigRuntime, state: DiceSceneState): void {
