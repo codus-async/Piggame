@@ -183,12 +183,12 @@ interface DieRuntime {
   settleFrom: THREE.Quaternion;
   settleFromY: number;
   settleFromX: number;
+  settleFromZ: number;
   settleStart: number;
   tumbleStart: number;
   angularX: number;
   angularY: number;
   angularZ: number;
-  driftPhase: number;
   baseX: number;
   velocityX: number;
   velocityY: number;
@@ -395,8 +395,7 @@ export function createDiceScene(
     return texture;
   };
 
-  // Tabletop backdrop: a wider rounded plate under the dice tray so the
-  // piggy banks, coin stacks and tray all sit on one cohesive surface.
+  // A wide tabletop plate keeps the tray grounded within the stage.
   const tableRimGeo = trackGeo(
     flatRoundedRectGeometry(TABLE_WIDTH + 0.08, TABLE_DEPTH + 0.08, 0.32),
   );
@@ -471,7 +470,7 @@ export function createDiceScene(
   }
   scene.add(trayGroup);
 
-  // Shared geometries/materials: two low-poly rounded dice with geometric pips.
+  // Shared geometry and materials for two softly rounded dice.
   const dieGeo = trackGeo(new RoundedBoxGeometry(0.98, 0.98, 0.98, 6, 0.11));
   const pipGeo = trackGeo(new THREE.CircleGeometry(0.078, 12));
   const onePipGeo = trackGeo(new THREE.CircleGeometry(0.1, 14));
@@ -548,12 +547,12 @@ export function createDiceScene(
       settleFrom: new THREE.Quaternion(),
       settleFromY: 0,
       settleFromX: 0,
+      settleFromZ: 0,
       settleStart: 0,
       tumbleStart: 0,
       angularX: spinPresets[index][0],
       angularY: spinPresets[index][1],
       angularZ: spinPresets[index][2],
-      driftPhase: index * 1.7,
       baseX: 0,
       velocityX: 0,
       velocityY: 0,
@@ -1091,6 +1090,12 @@ export function createDiceScene(
           startY + (DIE_BASE_Y - startY) * eased + Math.sin(Math.PI * eased) * 0.045;
         rt.group.position.x =
           rt.settleFromX + (rt.baseX - rt.settleFromX) * eased;
+        rt.group.position.z = rt.settleFromZ * (1 - eased);
+        const settlingExtents = getDieHalfExtents(rt.group.quaternion, halfExtentsA);
+        rt.group.position.y = Math.max(
+          rt.group.position.y,
+          TRAY_PLATE_Y + settlingExtents.y,
+        );
         if (t >= 1) {
           rt.group.quaternion.copy(rt.targetQuat);
           rt.group.position.set(rt.baseX, DIE_BASE_Y, 0);
@@ -1290,6 +1295,7 @@ export function createDiceScene(
         (rt.mode === 'idle' &&
           (Math.abs(rt.group.position.x - rt.baseX) > 0.001 ||
             Math.abs(rt.group.position.y) > 0.001 ||
+            Math.abs(rt.group.position.z) > 0.001 ||
             !rt.group.quaternion.equals(rt.targetQuat)))
       ) {
         rt.targetValue = value;
@@ -1297,6 +1303,7 @@ export function createDiceScene(
         rt.settleFrom.copy(rt.group.quaternion);
         rt.settleFromX = rt.group.position.x;
         rt.settleFromY = rt.group.position.y;
+        rt.settleFromZ = rt.group.position.z;
         rt.settleStart = now;
         rt.mode = 'settle';
         needsAnimation = true;
