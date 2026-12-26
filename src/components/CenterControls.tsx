@@ -1,6 +1,7 @@
 import { Timer, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Die, type DieAnimation } from './Die';
+import { Dice3DStage } from './Dice3DStage';
 
 export interface DieView {
   value: number | null;
@@ -65,16 +66,18 @@ export function CenterControls({
         aria-label="Dice"
         aria-busy={rolling}
       >
-        {dice.map((die, index) => (
-          <Die
-            key={index}
-            value={die.value}
-            bust={die.bust}
-            dim={die.dim}
-            animation={die.animation}
-            tumble={die.tumble}
-          />
-        ))}
+        <Dice3DStage dice={dice} rolling={rolling}>
+          {dice.map((die, index) => (
+            <Die
+              key={index}
+              value={die.value}
+              bust={die.bust}
+              dim={die.dim}
+              animation={die.animation}
+              tumble={die.tumble}
+            />
+          ))}
+        </Dice3DStage>
       </div>
 
       <div className="pig-actions">

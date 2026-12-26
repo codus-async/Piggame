@@ -628,11 +628,50 @@ button.pig-name:hover {
 }
 
 .pig-dice-stage {
+  position: relative;
   display: flex;
-  height: 84px;
+  width: 236px;
+  max-width: calc(100vw - 32px);
+  height: 104px;
+  align-items: center;
+  justify-content: center;
+}
+
+.pig-dice-fallback {
+  display: flex;
+  width: 100%;
+  height: 100%;
   align-items: center;
   justify-content: center;
   gap: 12px;
+  transition: opacity 0.18s ease;
+}
+
+/* The SVG dice stay in the DOM for accessibility, but stop animating once
+   the 3D dice scene has painted over them. */
+.pig-dice-fallback[data-hidden='true'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pig-dice-fallback[data-hidden='true'] .pig-die-slot {
+  animation: none;
+  will-change: auto;
+}
+
+.pig-dice-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.pig-dice-canvas[data-ready='true'] {
+  opacity: 1;
 }
 
 .pig-die-slot {
