@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import type { EngineEventType, MatchPhase, Seat } from '@shared/types';
 
 export interface DiceSceneDie {
   value: number | null;
@@ -7,8 +8,26 @@ export interface DiceSceneDie {
   dim: boolean;
 }
 
+export interface DiceScenePlayer {
+  score: number;
+  current: number;
+}
+
+export interface DiceSceneState {
+  dice: DiceSceneDie[];
+  rolling: boolean;
+  players: [DiceScenePlayer, DiceScenePlayer];
+  targetScore: number;
+  activeSeat: Seat;
+  phase: MatchPhase | 'waiting';
+  winner: Seat | null;
+  eventSeq: number;
+  eventType: EngineEventType | null;
+  eventSeat: Seat | null;
+}
+
 export interface DiceSceneHandle {
-  update(dice: DiceSceneDie[], rolling: boolean): void;
+  update(state: DiceSceneState): void;
   dispose(): void;
 }
 
@@ -116,18 +135,35 @@ const FACE_TO_QUATERNION: Record<number, THREE.Quaternion> = {
 };
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
-const TRAY_WIDTH = 2.9;
-const TRAY_DEPTH = 1.35;
-const DIE_SEPARATION = 0.72;
+const TABLE_WIDTH = 4.5;
+const TABLE_DEPTH = 1.56;
+const TRAY_WIDTH = 2.6;
+const TRAY_DEPTH = 1.24;
+const DIE_SEPARATION = 0.61;
 const SETTLE_MS = 240;
+const TABLE_TOP_Y = -0.59;
+const TABLE_RIM_Y = -0.596;
+const TRAY_RIM_Y = -0.562;
+const TRAY_PLATE_Y = -0.55;
+const PIG_X = 1.86;
+const PIG_Z = -0.18;
+const COIN_X = 1.84;
+const COIN_Z = 0.38;
+const PIG_BASE_SCALE = 0.84;
+const COIN_COUNT = 6;
 
 interface ThemeColors {
   dieBg: THREE.Color;
   diePip: THREE.Color;
   diePipOne: THREE.Color;
   bustBg: THREE.Color;
+  surface: THREE.Color;
   traySurface: THREE.Color;
   trayRim: THREE.Color;
+  tableSurface: THREE.Color;
+  tableRim: THREE.Color;
+  accent: THREE.Color;
+  danger: THREE.Color;
 }
 
 interface DieRuntime {
@@ -152,6 +188,45 @@ interface DieRuntime {
   baseX: number;
 }
 
+type PigAnimKind = 'none' | 'hop' | 'think' | 'shake' | 'celebrate';
+
+interface PigRuntime {
+  seat: Seat;
+  group: THREE.Group;
+  halo: THREE.Mesh;
+  haloMat: THREE.MeshBasicMaterial;
+  bodyMat: THREE.MeshStandardMaterial;
+  snoutMat: THREE.MeshStandardMaterial;
+  detailMat: THREE.MeshStandardMaterial;
+  coinMat: THREE.MeshStandardMaterial;
+  coins: THREE.Mesh[];
+  coinScales: number[];
+  coinTargets: number[];
+  haloOpacity: number;
+  haloTarget: number;
+  haloRestoreAt: number;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  baseScale: number;
+  baseRotY: number;
+  animKind: PigAnimKind;
+  animPriority: number;
+  animStart: number;
+  animDuration: number;
+  animMagnitude: number;
+}
+
+interface RingRuntime {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  start: number;
+  duration: number;
+  maxScale: number;
+  maxOpacity: number;
+  color: THREE.Color;
+}
+
 function readColor(
   styles: CSSStyleDeclaration,
   name: string,
@@ -168,21 +243,22 @@ function readColor(
 function readTheme(): ThemeColors {
   const styles = getComputedStyle(document.documentElement);
   const accent = readColor(styles, '--pig-accent', '#e11d48');
+  const surface = readColor(styles, '--pig-surface', '#fafafa');
+  const border = readColor(styles, '--pig-border-strong', '#d4d4d8');
   return {
     dieBg: readColor(styles, '--pig-die-bg', '#ffffff'),
     diePip: readColor(styles, '--pig-die-pip', '#18181b'),
     diePipOne: readColor(styles, '--pig-die-pip-one', '#e11d48'),
     bustBg: readColor(styles, '--pig-die-bust-bg', '#fff1f2'),
+    surface,
     // A soft accent tint makes the tray readable against both the board
     // background and the mobile center strip.
-    traySurface: readColor(styles, '--pig-surface', '#fafafa').lerp(
-      accent,
-      0.1,
-    ),
-    trayRim: readColor(styles, '--pig-border-strong', '#d4d4d8').lerp(
-      accent,
-      0.35,
-    ),
+    traySurface: surface.clone().lerp(accent, 0.1),
+    trayRim: border.clone().lerp(accent, 0.35),
+    tableSurface: surface.clone().lerp(border, 0.24),
+    tableRim: border.clone().lerp(accent, 0.16),
+    accent,
+    danger: readColor(styles, '--pig-danger', '#e11d48'),
   };
 }
 
@@ -207,6 +283,23 @@ function roundedRectShape(
   return shape;
 }
 
+function flatRoundedRectGeometry(
+  width: number,
+  depth: number,
+  radius: number,
+): THREE.ShapeGeometry {
+  const geometry = new THREE.ShapeGeometry(
+    roundedRectShape(width, depth, radius),
+    8,
+  );
+  geometry.rotateX(-Math.PI / 2);
+  return geometry;
+}
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
 export function createDiceScene(
   canvas: HTMLCanvasElement,
 ): DiceSceneHandle | null {
@@ -227,11 +320,12 @@ export function createDiceScene(
   renderer.toneMapping = THREE.NoToneMapping;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(24, 2.3, 0.1, 30);
-  camera.position.set(0, 1.72, 3.3);
-  camera.lookAt(0, -0.04, 0);
+  const camera = new THREE.PerspectiveCamera(24, 2.6, 0.1, 30);
+  camera.position.set(0, 1.98, 3.9);
+  camera.lookAt(0, -0.08, 0);
 
-  // Cheap, shadowless lighting: looks good on dice and keeps mobile GPUs cool.
+  // Cheap, shadowless lighting: looks good on the tabletop and keeps mobile
+  // GPUs cool. No shadow maps are rendered.
   const hemi = new THREE.HemisphereLight(0xffffff, 0x8b8b95, 1.5);
   scene.add(hemi);
   const key = new THREE.DirectionalLight(0xffffff, 2.35);
@@ -243,40 +337,106 @@ export function createDiceScene(
 
   let theme = readTheme();
 
-  // Tray: a thin rounded rim with a lighter inset plate, both unlit so the
-  // surface always matches the current theme exactly.
-  const trayGroup = new THREE.Group();
-  const rimGeo = new THREE.ShapeGeometry(
-    roundedRectShape(TRAY_WIDTH, TRAY_DEPTH, 0.22),
-    8,
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  const trackGeo = <T extends THREE.BufferGeometry>(geo: T): T => {
+    geometries.push(geo);
+    return geo;
+  };
+  const trackMat = <T extends THREE.Material>(mat: T): T => {
+    materials.push(mat);
+    return mat;
+  };
+
+  // Tabletop backdrop: a wider rounded plate under the dice tray so the
+  // piggy banks, coin stacks and tray all sit on one cohesive surface.
+  const tableRimGeo = trackGeo(
+    flatRoundedRectGeometry(TABLE_WIDTH + 0.08, TABLE_DEPTH + 0.08, 0.32),
   );
-  rimGeo.rotateX(-Math.PI / 2);
-  const rimMat = new THREE.MeshBasicMaterial({
-    color: theme.trayRim,
-    toneMapped: false,
-  });
+  const tableRimMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: theme.tableRim,
+      toneMapped: false,
+    }),
+  );
+  const tableRim = new THREE.Mesh(tableRimGeo, tableRimMat);
+  tableRim.position.y = TABLE_RIM_Y;
+  scene.add(tableRim);
+
+  const tableGeo = trackGeo(
+    flatRoundedRectGeometry(TABLE_WIDTH, TABLE_DEPTH, 0.28),
+  );
+  const tableMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: theme.tableSurface,
+      toneMapped: false,
+    }),
+  );
+  const table = new THREE.Mesh(tableGeo, tableMat);
+  table.position.y = TABLE_TOP_Y;
+  scene.add(table);
+
+  // Dice tray: a thin rounded rim with a lighter inset plate, grouped so the
+  // whole tray can react to rolls and impacts.
+  const trayGroup = new THREE.Group();
+  const rimGeo = trackGeo(flatRoundedRectGeometry(TRAY_WIDTH, TRAY_DEPTH, 0.2));
+  const rimMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: theme.trayRim,
+      toneMapped: false,
+    }),
+  );
   const rim = new THREE.Mesh(rimGeo, rimMat);
-  rim.position.y = -0.56;
+  rim.position.y = TRAY_RIM_Y;
   trayGroup.add(rim);
 
-  const plateGeo = new THREE.ShapeGeometry(
-    roundedRectShape(TRAY_WIDTH - 0.06, TRAY_DEPTH - 0.06, 0.19),
-    8,
+  const plateGeo = trackGeo(
+    flatRoundedRectGeometry(TRAY_WIDTH - 0.07, TRAY_DEPTH - 0.07, 0.17),
   );
-  plateGeo.rotateX(-Math.PI / 2);
-  const plateMat = new THREE.MeshBasicMaterial({
-    color: theme.traySurface,
-    toneMapped: false,
-  });
+  const plateMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: theme.traySurface,
+      toneMapped: false,
+    }),
+  );
   const plate = new THREE.Mesh(plateGeo, plateMat);
-  plate.position.y = -0.548;
+  plate.position.y = TRAY_PLATE_Y;
   trayGroup.add(plate);
   scene.add(trayGroup);
 
+  // Shockwave rings expand across the tray when a roll lands or a result fires.
+  const ringGeo = trackGeo(new THREE.RingGeometry(0.42, 0.5, 40));
+  ringGeo.rotateX(-Math.PI / 2);
+  const rings: RingRuntime[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const mat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: theme.accent,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    const mesh = new THREE.Mesh(ringGeo, mat);
+    mesh.position.set(0, TRAY_PLATE_Y + 0.01, 0);
+    mesh.visible = false;
+    scene.add(mesh);
+    rings.push({
+      mesh,
+      mat,
+      start: -1,
+      duration: 560,
+      maxScale: 4.4,
+      maxOpacity: 0.55,
+      color: theme.accent.clone(),
+    });
+  }
+
   // Shared geometries/materials: two low-poly rounded dice with geometric pips.
-  const dieGeo = new RoundedBoxGeometry(0.98, 0.98, 0.98, 3, 0.13);
-  const pipGeo = new THREE.CircleGeometry(0.078, 12);
-  const onePipGeo = new THREE.CircleGeometry(0.1, 14);
+  const dieGeo = trackGeo(new RoundedBoxGeometry(0.98, 0.98, 0.98, 3, 0.13));
+  const pipGeo = trackGeo(new THREE.CircleGeometry(0.078, 12));
+  const onePipGeo = trackGeo(new THREE.CircleGeometry(0.1, 14));
 
   const spinPresets: Array<[number, number, number]> = [
     [11.5, 8.2, 5.7],
@@ -287,21 +447,27 @@ export function createDiceScene(
   const diceRts: DieRuntime[] = [];
   for (let index = 0; index < 2; index += 1) {
     const group = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: theme.dieBg,
-      roughness: 0.46,
-      metalness: 0.02,
-    });
-    const pipMat = new THREE.MeshStandardMaterial({
-      color: theme.diePip,
-      roughness: 0.58,
-      metalness: 0,
-    });
-    const oneMat = new THREE.MeshStandardMaterial({
-      color: theme.diePipOne,
-      roughness: 0.58,
-      metalness: 0,
-    });
+    const bodyMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: theme.dieBg,
+        roughness: 0.46,
+        metalness: 0.02,
+      }),
+    );
+    const pipMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: theme.diePip,
+        roughness: 0.58,
+        metalness: 0,
+      }),
+    );
+    const oneMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: theme.diePipOne,
+        roughness: 0.58,
+        metalness: 0,
+      }),
+    );
     group.add(new THREE.Mesh(dieGeo, bodyMat));
 
     for (let value = 1; value <= 6; value += 1) {
@@ -354,11 +520,162 @@ export function createDiceScene(
     });
   }
 
+  // Shared piggy-bank and coin geometry. Each player gets a piggy bank that
+  // reacts to turns, rolls, holds, busts and wins; coin stacks show banked
+  // score progress toward the target.
+  const pigBodyGeo = trackGeo(new THREE.SphereGeometry(0.36, 18, 12));
+  const pigSnoutGeo = trackGeo(
+    new THREE.CylinderGeometry(0.125, 0.145, 0.13, 16),
+  );
+  const pigEarGeo = trackGeo(new THREE.ConeGeometry(0.105, 0.17, 6));
+  const pigLegGeo = trackGeo(new THREE.CylinderGeometry(0.07, 0.07, 0.17, 10));
+  const pigEyeGeo = trackGeo(new THREE.SphereGeometry(0.032, 8, 6));
+  const pigSlotGeo = trackGeo(new THREE.BoxGeometry(0.25, 0.03, 0.055));
+  const pigNostrilGeo = trackGeo(new THREE.CircleGeometry(0.021, 8));
+  const coinGeo = trackGeo(new THREE.CylinderGeometry(0.13, 0.13, 0.052, 18));
+  const haloGeo = trackGeo(new THREE.RingGeometry(0.36, 0.43, 36));
+  haloGeo.rotateX(-Math.PI / 2);
+
+  const pigs: PigRuntime[] = [];
+  for (let seatIndex = 0; seatIndex < 2; seatIndex += 1) {
+    const seat = seatIndex as Seat;
+    const group = new THREE.Group();
+    const bodyMat = trackMat(
+      new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.04 }),
+    );
+    const snoutMat = trackMat(
+      new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.02 }),
+    );
+    const detailMat = trackMat(
+      new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0 }),
+    );
+    const coinMat = trackMat(
+      new THREE.MeshStandardMaterial({ roughness: 0.34, metalness: 0.3 }),
+    );
+
+    const body = new THREE.Mesh(pigBodyGeo, bodyMat);
+    body.position.set(0, 0.42, 0);
+    body.scale.set(1.14, 0.94, 1);
+    group.add(body);
+
+    for (const x of [-0.21, 0.21]) {
+      for (const z of [-0.13, 0.13]) {
+        const leg = new THREE.Mesh(pigLegGeo, bodyMat);
+        leg.position.set(x, 0.085, z);
+        group.add(leg);
+      }
+    }
+
+    const snout = new THREE.Mesh(pigSnoutGeo, snoutMat);
+    snout.rotation.x = Math.PI / 2;
+    snout.position.set(0, 0.4, 0.39);
+    group.add(snout);
+
+    for (const x of [-0.045, 0.045]) {
+      const nostril = new THREE.Mesh(pigNostrilGeo, detailMat);
+      nostril.position.set(x, 0.4, 0.461);
+      group.add(nostril);
+    }
+
+    for (const x of [-0.165, 0.165]) {
+      const eye = new THREE.Mesh(pigEyeGeo, detailMat);
+      eye.position.set(x, 0.53, 0.305);
+      group.add(eye);
+    }
+
+    for (const direction of [-1, 1]) {
+      const ear = new THREE.Mesh(pigEarGeo, bodyMat);
+      ear.position.set(direction * 0.19, 0.735, 0.03);
+      ear.rotation.z = -direction * 0.32;
+      group.add(ear);
+    }
+
+    const slot = new THREE.Mesh(pigSlotGeo, detailMat);
+    slot.position.set(0, 0.762, 0);
+    group.add(slot);
+
+    const baseX = seat === 0 ? -PIG_X : PIG_X;
+    const baseRotY = seat === 0 ? 0.24 : -0.24;
+    group.position.set(baseX, TABLE_TOP_Y, PIG_Z);
+    group.rotation.y = baseRotY;
+    group.scale.setScalar(PIG_BASE_SCALE);
+    scene.add(group);
+
+    const haloMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: theme.accent,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    const halo = new THREE.Mesh(haloGeo, haloMat);
+    halo.position.set(baseX, TABLE_TOP_Y + 0.006, PIG_Z);
+    halo.visible = false;
+    scene.add(halo);
+
+    const coins: THREE.Mesh[] = [];
+    for (let i = 0; i < COIN_COUNT; i += 1) {
+      const coin = new THREE.Mesh(coinGeo, coinMat);
+      coin.position.set(
+        seat === 0 ? -COIN_X : COIN_X,
+        TABLE_TOP_Y + 0.032 + i * 0.062,
+        COIN_Z,
+      );
+      coin.visible = false;
+      scene.add(coin);
+      coins.push(coin);
+    }
+
+    pigs.push({
+      seat,
+      group,
+      halo,
+      haloMat,
+      bodyMat,
+      snoutMat,
+      detailMat,
+      coinMat,
+      coins,
+      coinScales: new Array<number>(COIN_COUNT).fill(0),
+      coinTargets: new Array<number>(COIN_COUNT).fill(0),
+      haloOpacity: 0,
+      haloTarget: 0,
+      haloRestoreAt: 0,
+      baseX,
+      baseY: TABLE_TOP_Y,
+      baseZ: PIG_Z,
+      baseScale: PIG_BASE_SCALE,
+      baseRotY,
+      animKind: 'none',
+      animPriority: 0,
+      animStart: 0,
+      animDuration: 0,
+      animMagnitude: 0,
+    });
+  }
+
   const tmpQuat = new THREE.Quaternion();
   const tmpEuler = new THREE.Euler();
 
-  let lastDice: DiceSceneDie[] = [];
-  let lastRolling = false;
+  let lastState: DiceSceneState | null = null;
+  let prevRolling = false;
+  let prevActiveSeat: Seat | null = null;
+  let prevWinner: Seat | null = null;
+  let prevEventSeq = -1;
+  let prevScores: [number, number] = [0, 0];
+  let prevCurrents: [number, number] = [0, 0];
+  let initialized = false;
+
+  let trayKickStart = -1;
+  let trayKickDuration = 420;
+  let trayKickStrength = 0;
+  let trayPulseStart = -1;
+  let trayPulseDuration = 650;
+  let trayPulseStrength = 0;
+  const trayPulseColor = new THREE.Color();
+
   let running = false;
   let disposed = false;
   let rafId = 0;
@@ -386,10 +703,264 @@ export function createDiceScene(
     rt.oneMat.color.copy(one);
   }
 
-  function applyAllColors(): void {
+  function applyPigPalette(pig: PigRuntime, state: DiceSceneState): void {
+    const active =
+      state.phase === 'playing' && state.activeSeat === pig.seat;
+    const winner =
+      state.phase === 'finished' && state.winner === pig.seat;
+
+    const body = theme.dieBg
+      .clone()
+      .lerp(theme.trayRim, 0.38)
+      .lerp(theme.accent, active || winner ? 0.62 : 0);
+    const snout = body.clone().lerp(theme.dieBg, 0.3);
+    const detail = theme.diePip.clone().lerp(body, 0.2);
+    pig.bodyMat.color.copy(body);
+    pig.snoutMat.color.copy(snout);
+    pig.detailMat.color.copy(detail);
+
+    pig.haloMat.color
+      .copy(theme.trayRim)
+      .lerp(theme.accent, active || winner ? 1 : 0);
+    pig.haloRestoreAt = 0;
+    pig.haloTarget = winner ? 0.95 : active ? 0.62 : 0.2;
+    pig.coinMat.color
+      .copy(theme.tableRim)
+      .lerp(theme.accent, active || winner ? 1 : 0.45);
+  }
+
+  function refreshPalette(): void {
+    tableRimMat.color.copy(theme.tableRim);
+    tableMat.color.copy(theme.tableSurface);
+    rimMat.color.copy(theme.trayRim);
+    plateMat.color.copy(theme.traySurface);
+    if (!lastState) return;
     for (let i = 0; i < diceRts.length; i += 1) {
-      const view = lastDice[i];
-      if (view) applyDieColors(diceRts[i], view, lastRolling);
+      const view = lastState.dice[i];
+      if (view) applyDieColors(diceRts[i], view, lastState.rolling);
+    }
+    for (const pig of pigs) applyPigPalette(pig, lastState);
+  }
+
+  function triggerTrayPulse(
+    now: number,
+    color: THREE.Color,
+    strength: number,
+    duration = 650,
+  ): void {
+    trayPulseColor.copy(color);
+    trayPulseStrength = strength;
+    trayPulseDuration = duration;
+    trayPulseStart = now;
+  }
+
+  function triggerTrayKick(
+    now: number,
+    strength: number,
+    duration = 420,
+  ): void {
+    trayKickStrength = strength;
+    trayKickDuration = duration;
+    trayKickStart = now;
+  }
+
+  function spawnRing(
+    now: number,
+    color: THREE.Color,
+    options: { maxScale?: number; maxOpacity?: number; duration?: number; delay?: number } = {},
+  ): void {
+    const startAt = now + (options.delay ?? 0);
+    let target = rings.find(
+      ring => ring.start < 0 || now >= ring.start + ring.duration,
+    );
+    if (!target) {
+      target = rings.reduce((oldest, ring) =>
+        ring.start < oldest.start ? ring : oldest,
+      );
+    }
+    target.color.copy(color);
+    target.mat.color.copy(color);
+    target.start = startAt;
+    target.duration = options.duration ?? 560;
+    target.maxScale = options.maxScale ?? 4.4;
+    target.maxOpacity = options.maxOpacity ?? 0.55;
+    if (startAt > now) {
+      target.mesh.visible = false;
+      target.mat.opacity = 0;
+    }
+  }
+
+  function triggerPig(
+    pig: PigRuntime,
+    kind: PigAnimKind,
+    now: number,
+    duration: number,
+    magnitude: number,
+    priority: number,
+  ): void {
+    const stillPlaying =
+      pig.animKind !== 'none' && now < pig.animStart + pig.animDuration;
+    if (stillPlaying && priority < pig.animPriority) return;
+    pig.animKind = kind;
+    pig.animPriority = priority;
+    pig.animStart = now;
+    pig.animDuration = duration;
+    pig.animMagnitude = magnitude;
+  }
+
+  function flashPigDamage(pig: PigRuntime, now: number): void {
+    pig.haloMat.color.copy(theme.danger);
+    pig.haloOpacity = 1;
+    pig.haloTarget = 0.45;
+    pig.haloRestoreAt = now + 520;
+  }
+
+  function resetPigPose(pig: PigRuntime): void {
+    pig.group.position.set(pig.baseX, pig.baseY, pig.baseZ);
+    pig.group.rotation.set(0, pig.baseRotY, 0);
+    pig.group.scale.setScalar(pig.baseScale);
+  }
+
+  function posePig(pig: PigRuntime, now: number): boolean {
+    if (pig.animKind === 'none') return false;
+    const t = (now - pig.animStart) / pig.animDuration;
+    if (t >= 1) {
+      pig.animKind = 'none';
+      pig.animPriority = 0;
+      resetPigPose(pig);
+      return false;
+    }
+    const m = pig.animMagnitude;
+    const wave = Math.sin(Math.PI * t);
+    let x = pig.baseX;
+    let y = pig.baseY;
+    let rz = 0;
+    let ry = pig.baseRotY;
+    let scale = pig.baseScale;
+
+    if (pig.animKind === 'hop') {
+      y += wave * m;
+      scale *= 1 + wave * 0.09;
+      rz = Math.sin(Math.PI * 2 * t) * 0.07;
+    } else if (pig.animKind === 'think') {
+      y += wave * m;
+      rz = Math.sin(Math.PI * 2 * t) * 0.06;
+    } else if (pig.animKind === 'shake') {
+      x += Math.sin(t * Math.PI * 10) * m * (1 - t);
+      rz = Math.sin(t * Math.PI *10) * 0.11 * (1 - t);
+      scale *= 1 - wave * 0.05;
+    } else if (pig.animKind === 'celebrate') {
+      y += Math.abs(Math.sin(t * Math.PI * 3)) * m;
+      ry = pig.baseRotY + t * Math.PI * 4;
+      scale *= 1 + Math.sin(t * Math.PI * 6) * 0.07;
+    }
+
+    pig.group.position.set(x, y, pig.baseZ);
+    pig.group.rotation.set(0, ry, rz);
+    pig.group.scale.setScalar(scale);
+    return true;
+  }
+
+  function resultColor(state: DiceSceneState): THREE.Color {
+    const dangerous =
+      state.eventType === 'bust' ||
+      state.eventType === 'snakeEyes' ||
+      state.dice.some(die => die.bust);
+    return (dangerous ? theme.danger : theme.accent).clone();
+  }
+
+  function handleEvent(state: DiceSceneState, now: number): void {
+    const type = state.eventType;
+    const seat = state.eventSeat;
+    const pig = seat === null ? null : pigs[seat];
+    if (!type) return;
+
+    if (type === 'roll') {
+      const color = resultColor(state);
+      triggerTrayKick(now, 0.75, 400);
+      spawnRing(now, color, { maxScale: 4.2, maxOpacity: 0.48 });
+      if (pig) {
+        if (state.dice.some(die => die.bust)) {
+          triggerPig(pig, 'shake', now, 460, 0.09, 3);
+          flashPigDamage(pig, now);
+        } else {
+          triggerPig(pig, 'hop', now, 380, 0.16, 1);
+        }
+      }
+      triggerTrayPulse(now, color, 0.45, 540);
+      return;
+    }
+    if (type === 'doubles') {
+      spawnRing(now, theme.accent, { maxScale: 4.6, maxOpacity: 0.55 });
+      spawnRing(now, theme.accent, {
+        maxScale: 3.2,
+        maxOpacity: 0.4,
+        duration: 460,
+        delay: 110,
+      });
+      if (pig) triggerPig(pig, 'hop', now, 520, 0.28, 2);
+      triggerTrayPulse(now, theme.accent, 0.7, 650);
+      return;
+    }
+    if (type === 'bust' || type === 'snakeEyes') {
+      const strong = type === 'snakeEyes';
+      triggerTrayKick(now, strong ? 1.5 : 1.05, strong ? 560 : 470);
+      spawnRing(now, theme.danger, {
+        maxScale: strong ? 5.2 : 4.6,
+        maxOpacity: strong ? 0.72 : 0.6,
+        duration: strong ? 680 : 560,
+      });
+      if (strong) {
+        spawnRing(now, theme.danger, {
+          maxScale: 3.4,
+          maxOpacity: 0.45,
+          duration: 520,
+          delay: 100,
+        });
+      }
+      if (pig) {
+        triggerPig(pig, 'shake', now, strong ? 620 : 500, strong ? 0.14 : 0.1, 3);
+        flashPigDamage(pig, now);
+      }
+      triggerTrayPulse(now, theme.danger, strong ? 0.95 : 0.75, 700);
+      return;
+    }
+    if (type === 'hold') {
+      triggerTrayKick(now, 0.7, 440);
+      spawnRing(now, theme.accent, { maxScale: 4.8, maxOpacity: 0.6, duration: 680 });
+      spawnRing(now, theme.accent, {
+        maxScale: 3.4,
+        maxOpacity: 0.42,
+        duration: 540,
+        delay: 120,
+      });
+      if (pig) triggerPig(pig, 'hop', now, 560, 0.32, 2);
+      triggerTrayPulse(now, theme.accent, 0.85, 760);
+      return;
+    }
+    if (type === 'win') {
+      triggerTrayKick(now, 1.1, 520);
+      spawnRing(now, theme.accent, { maxScale: 5.4, maxOpacity: 0.68, duration: 860 });
+      spawnRing(now, theme.accent, {
+        maxScale: 4.2,
+        maxOpacity: 0.5,
+        duration: 760,
+        delay: 180,
+      });
+      const winnerSeat = state.winner ?? seat;
+      if (winnerSeat !== null) {
+        triggerPig(pigs[winnerSeat], 'celebrate', now, 2200, 0.42, 4);
+      }
+      triggerTrayPulse(now, theme.accent, 1, 1100);
+      return;
+    }
+    if (type === 'undo') {
+      spawnRing(now, theme.trayRim, { maxScale: 3, maxOpacity: 0.38, duration: 440 });
+      if (pig) triggerPig(pig, 'think', now, 320, 0.08, 1);
+      return;
+    }
+    if (type === 'timeout' || type === 'matchStart' || type === 'rematch') {
+      triggerTrayPulse(now, theme.accent, 0.5, 600);
     }
   }
 
@@ -416,6 +987,7 @@ export function createDiceScene(
     lastFrameTime = now;
     let active = false;
 
+    // Dice tumble and settle.
     for (let i = 0; i < diceRts.length; i += 1) {
       const rt = diceRts[i];
       if (!rt.group.visible) continue;
@@ -455,6 +1027,106 @@ export function createDiceScene(
       }
     }
 
+    // Tray kick: a quick press-down and settle after impact.
+    if (trayKickStart >= 0) {
+      const t = (now - trayKickStart) / trayKickDuration;
+      if (t >= 1) {
+        trayKickStart = -1;
+        trayGroup.position.y = 0;
+        trayGroup.rotation.set(0, 0, 0);
+      } else {
+        active = true;
+        const e = Math.sin(Math.PI * t);
+        trayGroup.position.y = -e * 0.03 * trayKickStrength;
+        trayGroup.rotation.x = Math.sin(t * Math.PI * 2) * 0.018 * trayKickStrength;
+        trayGroup.rotation.z = Math.sin(t * Math.PI * 2) * 0.01 * trayKickStrength;
+      }
+    }
+
+    // Tray accent pulse.
+    if (trayPulseStart >= 0) {
+      const t = (now - trayPulseStart) / trayPulseDuration;
+      if (t >= 1) {
+        trayPulseStart = -1;
+        rimMat.color.copy(theme.trayRim);
+        plateMat.color.copy(theme.traySurface);
+      } else {
+        active = true;
+        const strength = Math.sin(Math.PI * t) * trayPulseStrength;
+        rimMat.color.copy(theme.trayRim).lerp(trayPulseColor, strength);
+        plateMat.color
+          .copy(theme.traySurface)
+          .lerp(trayPulseColor, strength * 0.3);
+      }
+    }
+
+    // Expanding shockwave rings.
+    for (const ring of rings) {
+      if (ring.start < 0) continue;
+      if (now < ring.start) {
+        active = true;
+        continue;
+      }
+      const t = (now - ring.start) / ring.duration;
+      if (t >= 1) {
+        ring.start = -1;
+        ring.mesh.visible = false;
+        ring.mat.opacity = 0;
+        continue;
+      }
+      active = true;
+      const eased = easeOutCubic(t);
+      const scale = 0.55 + eased * ring.maxScale;
+      ring.mesh.visible = true;
+      ring.mesh.scale.set(scale, 1, scale);
+      ring.mat.opacity = Math.pow(1 - t, 1.35) * ring.maxOpacity;
+    }
+
+    // Piggy banks, their turn halos and coin stacks.
+    for (const pig of pigs) {
+      if (pig.haloRestoreAt > 0 && now >= pig.haloRestoreAt && lastState) {
+        applyPigPalette(pig, lastState);
+      }
+      if (pig.haloRestoreAt > 0) active = true;
+
+      if (Math.abs(pig.haloOpacity - pig.haloTarget) > 0.004) {
+        const factor = dt > 0 ? 1 - Math.exp(-dt * 11) : 0;
+        pig.haloOpacity += (pig.haloTarget - pig.haloOpacity) * factor;
+        if (Math.abs(pig.haloOpacity - pig.haloTarget) <= 0.004) {
+          pig.haloOpacity = pig.haloTarget;
+        }
+        active = true;
+      }
+      if (pig.haloOpacity > 0.01) {
+        pig.halo.visible = true;
+        pig.haloMat.opacity = pig.haloOpacity;
+      } else {
+        pig.halo.visible = false;
+      }
+
+      for (let i = 0; i < pig.coins.length; i += 1) {
+        const target = pig.coinTargets[i];
+        let scale = pig.coinScales[i];
+        if (Math.abs(scale - target) > 0.004) {
+          const factor = dt > 0 ? 1 - Math.exp(-dt * 13) : 0;
+          scale += (target - scale) * factor;
+          if (Math.abs(scale - target) <= 0.004) scale = target;
+          pig.coinScales[i] = scale;
+          active = true;
+        }
+        const coin = pig.coins[i];
+        if (scale > 0.02) {
+          coin.visible = true;
+          coin.scale.set(scale, scale, scale);
+          coin.rotation.y = (1 - scale) * 2.4;
+        } else {
+          coin.visible = false;
+        }
+      }
+
+      if (posePig(pig, now)) active = true;
+    }
+
     renderer.render(scene, camera);
     if (active) {
       rafId = requestAnimationFrame(loop);
@@ -471,14 +1143,15 @@ export function createDiceScene(
     rafId = requestAnimationFrame(loop);
   }
 
-  function update(dice: DiceSceneDie[], rolling: boolean): void {
+  function update(state: DiceSceneState): void {
     if (disposed) return;
-    lastDice = dice;
-    lastRolling = rolling;
+    lastState = state;
     const now = performance.now();
+    const { dice, rolling } = state;
     const count = Math.min(2, dice.length);
     let needsAnimation = false;
 
+    // Update dice transforms / targets.
     for (let i = 0; i < diceRts.length; i += 1) {
       const rt = diceRts[i];
       const view = dice[i];
@@ -538,6 +1211,120 @@ export function createDiceScene(
       }
     }
 
+    // Update pigs' palettes and coin targets.
+    for (const pig of pigs) {
+      applyPigPalette(pig, state);
+      const player = state.players[pig.seat];
+      const pct = Math.max(
+        0,
+        Math.min(1, state.targetScore > 0 ? player.score / state.targetScore : 0),
+      );
+      for (let i = 0; i < COIN_COUNT; i += 1) {
+        const threshold = (i + 1) / COIN_COUNT;
+        const target = pct + 0.0001 >= threshold ? 1 : 0;
+        if (!initialized) {
+          pig.coinTargets[i] = target;
+          pig.coinScales[i] = target;
+        } else if (pig.coinTargets[i] !== target) {
+          pig.coinTargets[i] = target;
+          needsAnimation = true;
+        }
+      }
+      if (!initialized) {
+        pig.haloTarget = pig.haloOpacity;
+      }
+    }
+
+    if (!initialized) {
+      // First frame: set halo state directly without animating from zero.
+      for (const pig of pigs) {
+        const active = state.phase === 'playing' && state.activeSeat === pig.seat;
+        const winner = state.phase === 'finished' && state.winner === pig.seat;
+        const opacity = winner ? 0.95 : active ? 0.62 : 0.2;
+        pig.haloOpacity = opacity;
+        pig.haloTarget = opacity;
+        pig.haloMat.opacity = opacity;
+        pig.halo.visible = opacity > 0.01;
+        for (let i = 0; i < pig.coins.length; i += 1) {
+          const scale = pig.coinTargets[i];
+          pig.coins[i].visible = scale > 0.02;
+          pig.coins[i].scale.setScalar(scale);
+        }
+        resetPigPose(pig);
+      }
+    } else {
+      // Rolling starts: immediate tactile feedback before the result arrives.
+      if (rolling && !prevRolling) {
+        triggerTrayKick(now, 0.55, 360);
+        const activePig = pigs[state.activeSeat];
+        triggerPig(activePig, 'think', now, 300, 0.07, 0);
+        triggerTrayPulse(now, theme.accent, 0.4, 500);
+      }
+
+      // Authoritative event reactions.
+      if (state.eventSeq !== prevEventSeq && state.eventSeq > 0) {
+        handleEvent(state, now);
+      }
+
+      // Turn changes: the incoming player's piggy bank hops to life.
+      if (
+        prevActiveSeat !== null &&
+        state.activeSeat !== prevActiveSeat &&
+        state.phase === 'playing'
+      ) {
+        triggerPig(pigs[state.activeSeat], 'hop', now, 440, 0.24, 2);
+        triggerTrayPulse(now, theme.accent, 0.35, 520);
+      }
+
+      // Banked / current score changes.
+      for (const pig of pigs) {
+        const player = state.players[pig.seat];
+        if (player.score !== prevScores[pig.seat]) {
+          if (player.score > prevScores[pig.seat]) {
+            triggerPig(pig, 'hop', now, 500, 0.3, 2);
+          } else {
+            triggerPig(pig, 'shake', now, 520, 0.1, 3);
+            flashPigDamage(pig, now);
+          }
+        }
+        if (player.current !== prevCurrents[pig.seat]) {
+          if (player.current > prevCurrents[pig.seat]) {
+            triggerPig(pig, 'hop', now, 300, 0.12, 1);
+          }
+        }
+      }
+
+      // Winner state.
+      if (
+        state.phase === 'finished' &&
+        state.winner !== null &&
+        state.winner !== prevWinner
+      ) {
+        triggerPig(pigs[state.winner], 'celebrate', now, 2200, 0.42, 4);
+      }
+
+      // Halos and coins transitioning need the loop.
+      for (const pig of pigs) {
+        if (Math.abs(pig.haloOpacity - pig.haloTarget) > 0.004) needsAnimation = true;
+        for (let i = 0; i < pig.coins.length; i += 1) {
+          if (Math.abs(pig.coinScales[i] - pig.coinTargets[i]) > 0.004) {
+            needsAnimation = true;
+          }
+        }
+        if (pig.animKind !== 'none') needsAnimation = true;
+      }
+      if (trayKickStart >= 0 || trayPulseStart >= 0) needsAnimation = true;
+      if (rings.some(ring => ring.start >= 0)) needsAnimation = true;
+    }
+
+    prevRolling = rolling;
+    prevActiveSeat = state.activeSeat;
+    prevWinner = state.winner;
+    prevEventSeq = state.eventSeq;
+    prevScores = [state.players[0].score, state.players[1].score];
+    prevCurrents = [state.players[0].current, state.players[1].current];
+    initialized = true;
+
     if (needsAnimation) {
       startLoop();
     } else {
@@ -547,9 +1334,7 @@ export function createDiceScene(
 
   const themeObserver = new MutationObserver(() => {
     theme = readTheme();
-    rimMat.color.copy(theme.trayRim);
-    plateMat.color.copy(theme.traySurface);
-    applyAllColors();
+    refreshPalette();
     renderStatic();
   });
   themeObserver.observe(document.documentElement, {
@@ -575,18 +1360,8 @@ export function createDiceScene(
       themeObserver.disconnect();
       resizeObserver?.disconnect();
       window.removeEventListener('resize', resize);
-      for (const rt of diceRts) {
-        rt.bodyMat.dispose();
-        rt.pipMat.dispose();
-        rt.oneMat.dispose();
-      }
-      dieGeo.dispose();
-      pipGeo.dispose();
-      onePipGeo.dispose();
-      rimGeo.dispose();
-      plateGeo.dispose();
-      rimMat.dispose();
-      plateMat.dispose();
+      for (const geometry of geometries) geometry.dispose();
+      for (const material of materials) material.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

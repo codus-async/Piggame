@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { DiceSceneHandle } from '@/three/diceScene';
+import type { EngineEventType, MatchPhase, Seat } from '@shared/types';
+import type { DiceSceneHandle, DiceSceneState } from '@/three/diceScene';
 
 export interface Dice3DDie {
   value: number | null;
@@ -7,9 +8,22 @@ export interface Dice3DDie {
   dim: boolean;
 }
 
+export interface Dice3DPlayer {
+  score: number;
+  current: number;
+}
+
 interface Dice3DStageProps {
   dice: Dice3DDie[];
   rolling: boolean;
+  players: [Dice3DPlayer, Dice3DPlayer];
+  targetScore: number;
+  activeSeat: Seat;
+  phase: MatchPhase | 'waiting';
+  winner: Seat | null;
+  eventSeq: number;
+  eventType: EngineEventType | null;
+  eventSeat: Seat | null;
   /** Existing SVG dice, kept in the DOM for accessibility and as fallback. */
   children: ReactNode;
 }
@@ -32,18 +46,42 @@ function supports3D(): boolean {
   }
 }
 
+function buildSceneState(props: Dice3DStageProps): DiceSceneState {
+  return {
+    dice: props.dice.map(die => ({
+      value: die.value,
+      bust: die.bust,
+      dim: die.dim,
+    })),
+    rolling: props.rolling,
+    players: [
+      { score: props.players[0].score, current: props.players[0].current },
+      { score: props.players[1].score, current: props.players[1].current },
+    ],
+    targetScore: props.targetScore,
+    activeSeat: props.activeSeat,
+    phase: props.phase,
+    winner: props.winner,
+    eventSeq: props.eventSeq,
+    eventType: props.eventType,
+    eventSeat: props.eventSeat,
+  };
+}
+
 /**
- * Lazily mounts the Three.js dice scene over the SVG dice stage. The Three.js
- * chunk only loads when WebGL and motion are available; everything else keeps
- * using the lightweight SVG dice.
+ * Lazily mounts the Three.js tabletop scene (animated dice, tray, piggy banks
+ * and coin stacks) over the SVG dice stage. The Three.js chunk only loads when
+ * WebGL and motion are available; everything else keeps using the lightweight
+ * SVG dice and CSS animations.
  */
-export function Dice3DStage({ dice, rolling, children }: Dice3DStageProps) {
+export function Dice3DStage(props: Dice3DStageProps) {
+  const { dice, rolling, children } = props;
   const [enabled] = useState(supports3D);
   const [ready, setReady] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const handleRef = useRef<DiceSceneHandle | null>(null);
-  const latest = useRef({ dice, rolling });
-  latest.current = { dice, rolling };
+  const latest = useRef<DiceSceneState>(buildSceneState(props));
+  latest.current = buildSceneState(props);
 
   useEffect(() => {
     if (!enabled) return;
@@ -58,7 +96,7 @@ export function Dice3DStage({ dice, rolling, children }: Dice3DStageProps) {
         handle = createDiceScene(canvas);
         if (!handle) return;
         handleRef.current = handle;
-        handle.update(latest.current.dice, latest.current.rolling);
+        handle.update(latest.current);
         setReady(true);
       })
       .catch(() => {
@@ -73,9 +111,45 @@ export function Dice3DStage({ dice, rolling, children }: Dice3DStageProps) {
     };
   }, [enabled]);
 
+  const {
+    players,
+    targetScore,
+    activeSeat,
+    phase,
+    winner,
+    eventSeq,
+    eventType,
+    eventSeat,
+  } = props;
+
   useEffect(() => {
-    handleRef.current?.update(dice, rolling);
-  }, [dice, rolling]);
+    handleRef.current?.update(
+      buildSceneState({
+        dice,
+        rolling,
+        players,
+        targetScore,
+        activeSeat,
+        phase,
+        winner,
+        eventSeq,
+        eventType,
+        eventSeat,
+        children: null,
+      }),
+    );
+  }, [
+    dice,
+    rolling,
+    players,
+    targetScore,
+    activeSeat,
+    phase,
+    winner,
+    eventSeq,
+    eventType,
+    eventSeat,
+  ]);
 
   return (
     <>
