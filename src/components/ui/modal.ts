@@ -59,7 +59,18 @@ export function useModalLayer(
     lockBodyScroll();
 
     const panel = panelRef.current;
-    panel?.focus({ preventScroll: true });
+    // Move focus on the next animation frame. Doing it synchronously inside
+    // the click/commit task forces a style+layout pass of the newly mounted
+    // dialog before the browser has even painted it, which causes a long task
+    // on slower mobile CPUs. Deferring keeps the tap responsive.
+    let focusFrame = 0;
+    if (typeof window.requestAnimationFrame === 'function') {
+      focusFrame = window.requestAnimationFrame(() => {
+        if (stack[stack.length - 1] === id) panelRef.current?.focus({ preventScroll: true });
+      });
+    } else {
+      panel?.focus({ preventScroll: true });
+    }
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (stack[stack.length - 1] !== id) return;
@@ -94,6 +105,7 @@ export function useModalLayer(
 
     document.addEventListener('keydown', handleKeyDown);
     return () => {
+      if (focusFrame) window.cancelAnimationFrame(focusFrame);
       document.removeEventListener('keydown', handleKeyDown);
       const index = stack.indexOf(id);
       if (index >= 0) stack.splice(index, 1);

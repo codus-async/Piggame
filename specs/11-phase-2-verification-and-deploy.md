@@ -64,7 +64,7 @@ The repository's Vercel frontend (`https://piggame-bice.vercel.app`) can use a C
 2. Set `VITE_API_BASE_URL` to that URL in Vercel's environment variables and redeploy the frontend. Without this variable the frontend calls its own origin (`/api/rooms`), which returns 404/502 on Vercel.
 3. Keep `ALLOWED_ORIGINS` in `wrangler.jsonc` in sync with the Vercel origin(s). It currently contains `https://piggame-bice.vercel.app` plus the local Vite origins. The Worker handles CORS preflight (`OPTIONS`) and echoes the allowed origin on API responses; WebSocket upgrades work cross-origin without CORS headers.
 4. Verify from the Vercel URL: create a room, join from a second browser, and confirm the WebSocket URL is `wss://<worker-host>/api/rooms/<CODE>/socket` with no CORS errors in the console.
-5. On a second physical device, open the invite link and check the Online lobby latency readout. Rolls should start animating immediately client-side; higher latency only delays the authoritative result arriving over the network.
+5. On a second physical device, open the invite link and check the online roll/hold feedback: the dice should start tumbling and sounds should play immediately while the authoritative result arrives; higher network latency only delays the result, not the input feedback. Also open Settings and Activity once to confirm menus render and close quickly, and confirm focus/Escape behavior.
 
 ## Notes
 
