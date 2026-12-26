@@ -355,7 +355,7 @@ export function createDiceScene(
   renderer.shadowMap.type = THREE.VSMShadowMap;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(36, 2.6, 0.1, 30);
+  const camera = new THREE.PerspectiveCamera(30, 2.6, 0.1, 30);
   camera.position.set(0, 2.7, 4.4);
   camera.lookAt(0, -0.08, 0);
 
