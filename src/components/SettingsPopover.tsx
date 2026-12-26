@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Moon, Settings, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { lastInputWasKeyboard } from '@/lib/inputModality';
 import {
   TARGET_SCORES,
   TIMER_DURATIONS,
@@ -160,13 +161,17 @@ export function SettingsPopover({
       event.preventDefault();
       event.stopPropagation();
       onOpenChange(false);
-      triggerRef.current?.focus();
+      if (document.activeElement !== triggerRef.current) {
+        triggerRef.current?.focus({ preventScroll: true });
+      }
     };
 
     document.addEventListener('pointerdown', handlePointerDown, true);
     document.addEventListener('keydown', handleKeyDown);
     window.addEventListener('resize', updatePosition);
-    panelRef.current?.focus({ preventScroll: true });
+    if (lastInputWasKeyboard()) {
+      panelRef.current?.focus({ preventScroll: true });
+    }
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown, true);
       document.removeEventListener('keydown', handleKeyDown);

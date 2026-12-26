@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { lastInputWasKeyboard } from '@/lib/inputModality';
 
 const stack: symbol[] = [];
 let scrollLocks = 0;
@@ -59,16 +60,17 @@ export function useModalLayer(
     lockBodyScroll();
 
     const panel = panelRef.current;
-    // Move focus on the next animation frame. Doing it synchronously inside
-    // the click/commit task forces a style+layout pass of the newly mounted
-    // dialog before the browser has even painted it, which causes a long task
-    // on slower mobile CPUs. Deferring keeps the tap responsive.
+    // Move focus only when the dialog was opened from the keyboard (button
+    // activation or a shortcut). Touching a dialog open should not pay for a
+    // forced style/layout/focus pass on mobile; Tab and Escape are still
+    // handled at document level below while the dialog is open.
+    const keyboardOpened = lastInputWasKeyboard();
     let focusFrame = 0;
-    if (typeof window.requestAnimationFrame === 'function') {
+    if (keyboardOpened && typeof window.requestAnimationFrame === 'function') {
       focusFrame = window.requestAnimationFrame(() => {
         if (stack[stack.length - 1] === id) panelRef.current?.focus({ preventScroll: true });
       });
-    } else {
+    } else if (keyboardOpened) {
       panel?.focus({ preventScroll: true });
     }
 
@@ -110,7 +112,11 @@ export function useModalLayer(
       const index = stack.indexOf(id);
       if (index >= 0) stack.splice(index, 1);
       unlockBodyScroll();
-      if (previousFocus && previousFocus.isConnected) {
+      if (
+        previousFocus &&
+        previousFocus.isConnected &&
+        document.activeElement !== previousFocus
+      ) {
         previousFocus.focus({ preventScroll: true });
       }
     };

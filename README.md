@@ -73,7 +73,7 @@ The frontend defaults to same-origin `/api` calls. To keep the frontend on Verce
 - The client pings every 20 seconds, refreshes its clock offset from the pong midpoint, and probes on focus/visibility changes. If a mobile socket goes stale after sleep, it reconnects automatically.
 - The server broadcasts each action before waiting on alarm storage, and skips redundant alarm writes when no turn timer is enabled. Timers only re-render when the visible second changes.
 - UI rendering is tuned for slower phones: Web Audio is warmed after the first gesture and created on a later task so it never blocks the tap; dice use a static CSS shadow instead of animated SVG filters; progress bars animate with `transform: scaleX`; confetti limits DPR/particle count; and Settings/dialogs use lightweight native controls and only mount their content when open.
-- Opening a dialog defers its initial focus to the next animation frame so the tap returns before layout; dialog transitions use cheap opacity/transform keyframes without blur filters.
+- Opening a dialog from touch/pointer skips synchronous focus movement (keyboard opens still move focus into the dialog), so the tap returns before an extra focus/layout pass; dialog transitions use cheap opacity/transform keyframes without blur filters.
 
 ## Architecture
 
