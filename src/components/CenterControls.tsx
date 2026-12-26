@@ -41,6 +41,12 @@ export function CenterControls({
   onHold,
   onUndo,
 }: CenterControlsProps) {
+  const timerPct =
+    timer.totalSeconds > 0
+      ? Math.max(0, Math.min(1, timer.seconds / timer.totalSeconds))
+      : 0;
+  const busting = dice.some(die => die.bust && die.animation === 'bust');
+
   return (
     <div className="pig-center">
       <div className="pig-timer-slot">
@@ -55,8 +61,13 @@ export function CenterControls({
               : undefined
           }
         >
+          <span
+            className="pig-timer-fill"
+            aria-hidden="true"
+            style={{ transform: `scaleX(${timerPct})` }}
+          />
           <Timer size={12} aria-hidden="true" />
-          <span>{timer.seconds}s</span>
+          <span className="pig-timer-value">{timer.seconds}s</span>
         </span>
       </div>
 
@@ -65,6 +76,9 @@ export function CenterControls({
         role="group"
         aria-label="Dice"
         aria-busy={rolling}
+        data-rolling={rolling || undefined}
+        data-bust={busting || undefined}
+        data-count={dice.length}
       >
         <Dice3DStage dice={dice} rolling={rolling}>
           {dice.map((die, index) => (

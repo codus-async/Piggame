@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Pencil } from 'lucide-react';
 import type { Seat } from '@shared/types';
 import { Button } from '@/components/ui/button';
+import { playOnce, prefersReducedMotion, useAnimatedNumber } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 
 type Presence = boolean | 'waiting' | undefined;
@@ -44,8 +45,11 @@ export const PlayerPanel = memo(function PlayerPanel({
   const skipCommitRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const currentRef = useRef<HTMLDivElement>(null);
+  const scoreRef = useRef<HTMLParagraphElement>(null);
   const bumpAnimationRef = useRef<Animation | null>(null);
+  const scoreAnimationRef = useRef<Animation | null>(null);
   const didMountRef = useRef(false);
+  const previousScoreRef = useRef(score);
 
   useEffect(() => {
     if (!editing) setDraft(name);
@@ -68,14 +72,16 @@ export const PlayerPanel = memo(function PlayerPanel({
     const node = currentRef.current;
     if (!node) return;
     bumpAnimationRef.current?.cancel();
+    if (prefersReducedMotion()) return;
     if (typeof node.animate === 'function') {
       bumpAnimationRef.current = node.animate(
         [
           { transform: 'scale(1)' },
-          { transform: 'scale(1.06)', offset: 0.4 },
+          { transform: 'scale(1.07) translateY(-2px)', offset: 0.35 },
+          { transform: 'scale(0.99) translateY(0)', offset: 0.7 },
           { transform: 'scale(1)' },
         ],
-        { duration: 220, easing: 'ease-out' },
+        { duration: 320, easing: 'cubic-bezier(0.22, 1.35, 0.36, 1)' },
       );
     } else {
       node.classList.remove('pig-current-bump');
@@ -83,8 +89,28 @@ export const PlayerPanel = memo(function PlayerPanel({
     }
   }, [animateCurrentKey]);
 
+  // Banked scores get a springy bump whenever they change.
   useEffect(() => {
-    return () => bumpAnimationRef.current?.cancel();
+    if (previousScoreRef.current === score) return;
+    previousScoreRef.current = score;
+    scoreAnimationRef.current?.cancel();
+    scoreAnimationRef.current = playOnce(
+      scoreRef.current,
+      [
+        { transform: 'scale(1) translateY(0)' },
+        { transform: 'scale(1.16) translateY(-5px)', offset: 0.38 },
+        { transform: 'scale(0.97) translateY(1px)', offset: 0.72 },
+        { transform: 'scale(1) translateY(0)' },
+      ],
+      { duration: 460, easing: 'cubic-bezier(0.22, 1.4, 0.36, 1)' },
+    );
+  }, [score]);
+
+  useEffect(() => {
+    return () => {
+      bumpAnimationRef.current?.cancel();
+      scoreAnimationRef.current?.cancel();
+    };
   }, []);
 
   const startEditing = (): void => {
@@ -126,6 +152,8 @@ export const PlayerPanel = memo(function PlayerPanel({
   const pendingValue = active && phase !== 'finished' ? score + current : score;
   const pendingPct = Math.min(100, Math.max(0, (pendingValue / targetScore) * 100));
   const shownCurrent = active && phase === 'playing' ? current : 0;
+  const animatedScore = useAnimatedNumber(score, 420);
+  const animatedCurrent = useAnimatedNumber(shownCurrent, 340);
 
   return (
     <section
@@ -201,8 +229,8 @@ export const PlayerPanel = memo(function PlayerPanel({
         </p>
       </div>
 
-      <p className="pig-score" aria-label={`${name} score ${score}`}>
-        {score}
+      <p ref={scoreRef} className="pig-score" aria-label={`${name} score ${score}`}>
+        {animatedScore}
       </p>
 
       <div
@@ -211,7 +239,7 @@ export const PlayerPanel = memo(function PlayerPanel({
         aria-label={`${name} current turn ${shownCurrent}`}
       >
         <span className="pig-current-label">Current</span>
-        <span className="pig-current-value">{shownCurrent}</span>
+        <span className="pig-current-value">{animatedCurrent}</span>
       </div>
     </section>
   );
