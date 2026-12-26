@@ -12,7 +12,7 @@ import {
 } from '@shared/protocol';
 import { configWithPatch } from '@shared/engine';
 import type { GameConfig, Seat } from '@shared/types';
-import { emitGameEventFeedback } from '../lib/feedback';
+import { emitDiceLandingFeedback, emitGameEventFeedback } from '../lib/feedback';
 import { sfx } from '../lib/audio';
 import {
   closeSocketQuietly,
@@ -614,6 +614,8 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
       optimisticEventRef.current = null;
       if (event && !skipOptimisticSound) {
         emitGameEventFeedback(event, 'online');
+      } else if (event?.type === 'roll' && skipOptimisticSound) {
+        emitDiceLandingFeedback();
       }
     } else if (seq < seenEventSeqRef.current) {
       seenEventSeqRef.current = seq;

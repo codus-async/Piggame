@@ -16,6 +16,7 @@ export interface Dice3DPlayer {
 interface Dice3DStageProps {
   dice: Dice3DDie[];
   rolling: boolean;
+  rollStrength: number;
   players: [Dice3DPlayer, Dice3DPlayer];
   targetScore: number;
   activeSeat: Seat;
@@ -54,6 +55,7 @@ function buildSceneState(props: Dice3DStageProps): DiceSceneState {
       dim: die.dim,
     })),
     rolling: props.rolling,
+    rollStrength: props.rollStrength,
     players: [
       { score: props.players[0].score, current: props.players[0].current },
       { score: props.players[1].score, current: props.players[1].current },
@@ -75,7 +77,7 @@ function buildSceneState(props: Dice3DStageProps): DiceSceneState {
  * SVG dice and CSS animations.
  */
 export function Dice3DStage(props: Dice3DStageProps) {
-  const { dice, rolling, children } = props;
+  const { dice, rolling, rollStrength, children } = props;
   const [enabled] = useState(supports3D);
   const [ready, setReady] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -127,6 +129,7 @@ export function Dice3DStage(props: Dice3DStageProps) {
       buildSceneState({
         dice,
         rolling,
+        rollStrength,
         players,
         targetScore,
         activeSeat,
@@ -141,6 +144,7 @@ export function Dice3DStage(props: Dice3DStageProps) {
   }, [
     dice,
     rolling,
+    rollStrength,
     players,
     targetScore,
     activeSeat,

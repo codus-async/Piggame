@@ -5,6 +5,17 @@ import { launchConfetti } from './confetti';
 
 export type FeedbackSource = 'local' | 'online';
 
+export function emitDiceLandingFeedback(): void {
+  sfx.landing();
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(18);
+    } catch {
+      // Haptics are optional and browser controlled.
+    }
+  }
+}
+
 /**
  * Presentation-only reactions to authoritative engine events. Toasts, sounds
  * and confetti never mutate game state.
@@ -13,8 +24,10 @@ export function emitGameEventFeedback(event: EngineEvent, source: FeedbackSource
   switch (event.type) {
     case 'roll':
       if (source === 'online') sfx.roll();
+      emitDiceLandingFeedback();
       break;
     case 'doubles':
+      emitDiceLandingFeedback();
       if (source === 'local') {
         // Local play already played the roll sound when the throw started.
       }
@@ -22,10 +35,12 @@ export function emitGameEventFeedback(event: EngineEvent, source: FeedbackSource
       toast(event.message, { duration: 2000 });
       break;
     case 'bust':
+      emitDiceLandingFeedback();
       sfx.bust();
       toast.error(event.message, { duration: 2200 });
       break;
     case 'snakeEyes':
+      emitDiceLandingFeedback();
       sfx.snakeEyes();
       toast.error(event.message, { duration: 2500 });
       break;

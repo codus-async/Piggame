@@ -444,7 +444,7 @@ export function SettingsPopover({
             <label className="pig-row-label" htmlFor="pig-setting-sound">
               Sound effects
             </label>
-            <div className="pig-row-hint">Rolls, holds, busts and wins. Toggle with M.</div>
+            <div className="pig-row-hint">Dice rolls, landings, holds and game events. Toggle with M.</div>
           </div>
           <Toggle
             id="pig-setting-sound"

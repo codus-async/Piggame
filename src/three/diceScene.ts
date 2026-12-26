@@ -16,6 +16,7 @@ export interface DiceScenePlayer {
 export interface DiceSceneState {
   dice: DiceSceneDie[];
   rolling: boolean;
+  rollStrength: number;
   players: [DiceScenePlayer, DiceScenePlayer];
   targetScore: number;
   activeSeat: Seat;
@@ -135,6 +136,7 @@ const FACE_TO_QUATERNION: Record<number, THREE.Quaternion> = {
 };
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const TABLE_WIDTH = 4.5;
 const TABLE_DEPTH = 2.04;
 const TRAY_WIDTH = 2.6;
@@ -445,15 +447,20 @@ export function createDiceScene(
     metalness: 0,
   }));
   const wallY = TRAY_PLATE_Y + TRAY_WALL_HEIGHT / 2;
-  const longWallGeo = trackGeo(new THREE.BoxGeometry(
+  const wallRadius = Math.min(0.025, TRAY_WALL_HEIGHT * 0.38);
+  const longWallGeo = trackGeo(new RoundedBoxGeometry(
     TRAY_WIDTH,
     TRAY_WALL_HEIGHT,
     TRAY_WALL_THICKNESS,
+    3,
+    wallRadius,
   ));
-  const shortWallGeo = trackGeo(new THREE.BoxGeometry(
+  const shortWallGeo = trackGeo(new RoundedBoxGeometry(
     TRAY_WALL_THICKNESS,
     TRAY_WALL_HEIGHT,
     TRAY_DEPTH,
+    3,
+    wallRadius,
   ));
   for (const side of [-1, 1]) {
     const longWall = new THREE.Mesh(longWallGeo, wallMat);
@@ -472,8 +479,14 @@ export function createDiceScene(
 
   // Shared geometry and materials for two softly rounded dice.
   const dieGeo = trackGeo(new RoundedBoxGeometry(0.98, 0.98, 0.98, 6, 0.11));
-  const pipGeo = trackGeo(new THREE.CircleGeometry(0.078, 12));
-  const onePipGeo = trackGeo(new THREE.CircleGeometry(0.1, 14));
+  const pipGeo = trackGeo(new THREE.CircleGeometry(0.061, 16));
+  const onePipGeo = trackGeo(new THREE.CircleGeometry(0.078, 18));
+  const pipRimGeo = trackGeo(
+    new THREE.CylinderGeometry(0.061, 0.082, 0.018, 16, 1, true),
+  );
+  const onePipRimGeo = trackGeo(
+    new THREE.CylinderGeometry(0.078, 0.098, 0.018, 18, 1, true),
+  );
 
   const spinPresets: Array<[number, number, number]> = [
     [11.5, 8.2, 5.7],
@@ -524,11 +537,23 @@ export function createDiceScene(
         );
         pip.position
           .copy(basis.normal)
-          .multiplyScalar(0.497)
+          .multiplyScalar(0.474)
           .addScaledVector(basis.u, (cx - 50) / 100)
           .addScaledVector(basis.v, -(cy - 50) / 100);
         pip.quaternion.copy(faceQuat);
         group.add(pip);
+
+        const bevel = new THREE.Mesh(
+          isOne ? onePipRimGeo : pipRimGeo,
+          isOne ? oneMat : pipMat,
+        );
+        bevel.position
+          .copy(basis.normal)
+          .multiplyScalar(0.481)
+          .addScaledVector(basis.u, (cx - 50) / 100)
+          .addScaledVector(basis.v, -(cy - 50) / 100);
+        bevel.quaternion.setFromUnitVectors(Y_AXIS, basis.normal);
+        group.add(bevel);
       }
     }
 
@@ -1034,7 +1059,8 @@ export function createDiceScene(
           // Angular inertia fades over the roll instead of spinning at one
           // constant speed until the result suddenly arrives.
           const elapsed = (now - rt.tumbleStart) / 1000;
-          const inertia = Math.exp(-elapsed * 0.62);
+          const strength = Math.max(0.65, Math.min(1.55, lastState?.rollStrength ?? 0.9));
+          const inertia = Math.exp(-elapsed * 0.62) * (0.82 + strength * 0.28);
           tmpEuler.set(
             rt.angularX * inertia * dt,
             rt.angularY * inertia * dt,
@@ -1267,9 +1293,10 @@ export function createDiceScene(
         if (rt.mode !== 'tumble') {
           rt.mode = 'tumble';
           rt.tumbleStart = now;
-          rt.velocityX = count > 1 ? (i === 0 ? 1.45 : -1.45) : 0.65;
-          rt.velocityY = 2.35 + i * 0.12;
-          rt.velocityZ = i === 0 ? -0.78 : 0.72;
+          const strength = Math.max(0.65, Math.min(1.55, state.rollStrength));
+          rt.velocityX = (count > 1 ? (i === 0 ? 1.45 : -1.45) : 0.65) * strength;
+          rt.velocityY = (1.65 + strength * 0.78) + i * 0.12;
+          rt.velocityZ = (i === 0 ? -0.78 : 0.72) * strength;
         }
         needsAnimation = true;
         continue;

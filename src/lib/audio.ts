@@ -135,6 +135,50 @@ function playTone(options: ToneOptions): void {
   scheduleInit(0);
 }
 
+type NoiseOptions = {
+  frequency: number;
+  duration: number;
+  gainValue: number;
+};
+
+function startNoise(ctx: AudioContext, options: NoiseOptions): void {
+  const { frequency, duration, gainValue } = options;
+  const frameCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+  const buffer = ctx.createBuffer(1, frameCount, ctx.sampleRate);
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < frameCount; i += 1) {
+    samples[i] = (Math.random() * 2 - 1) * (1 - i / frameCount);
+  }
+
+  const source = ctx.createBufferSource();
+  const filter = ctx.createBiquadFilter();
+  const gain = ctx.createGain();
+  const now = ctx.currentTime;
+  source.buffer = buffer;
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(frequency, now);
+  filter.Q.setValueAtTime(0.85, now);
+  gain.gain.setValueAtTime(gainValue, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  source.connect(filter).connect(gain).connect(ctx.destination);
+  source.start(now);
+  source.stop(now + duration);
+}
+
+function playNoise(options: NoiseOptions): void {
+  if (muted) return;
+  if (audioCtx) {
+    try {
+      startNoise(ensureAudioContext() ?? audioCtx, options);
+    } catch {
+      // Audio is a progressive enhancement.
+    }
+    return;
+  }
+  pendingSounds.push(ctx => startNoise(ctx, options));
+  scheduleInit(0);
+}
+
 function later(delay: number, callback: () => void): void {
   if (typeof window === 'undefined') return;
   window.setTimeout(callback, delay);
@@ -142,9 +186,14 @@ function later(delay: number, callback: () => void): void {
 
 export const sfx = {
   roll(): void {
-    playTone({ frequency: 300, duration: 0.05, type: 'triangle', gainValue: 0.09 });
-    later(50, () => playTone({ frequency: 430, duration: 0.05, type: 'triangle', gainValue: 0.09 }));
-    later(100, () => playTone({ frequency: 520, duration: 0.055, type: 'triangle', gainValue: 0.08 }));
+    playNoise({ frequency: 850, duration: 0.055, gainValue: 0.045 });
+    later(48, () => playNoise({ frequency: 1250, duration: 0.05, gainValue: 0.04 }));
+    later(105, () => playNoise({ frequency: 720, duration: 0.065, gainValue: 0.038 }));
+  },
+  landing(): void {
+    playTone({ frequency: 112, duration: 0.065, type: 'sine', gainValue: 0.08, endFrequency: 76 });
+    playNoise({ frequency: 980, duration: 0.045, gainValue: 0.055 });
+    later(28, () => playNoise({ frequency: 1480, duration: 0.032, gainValue: 0.035 }));
   },
   hold(): void {
     playTone({ frequency: 523, duration: 0.09, type: 'sine', gainValue: 0.1 });

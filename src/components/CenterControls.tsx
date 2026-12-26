@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Dices, PiggyBank, Timer, Undo2 } from 'lucide-react';
 import type { EngineEventType, MatchPhase, Seat } from '@shared/types';
 import { Button } from '@/components/ui/button';
@@ -59,6 +59,7 @@ export function CenterControls({
   onHold,
   onUndo,
 }: CenterControlsProps) {
+  const [rollStrength, setRollStrength] = useState(0.9);
   const flickStart = useRef<{
     pointerId: number;
     x: number;
@@ -88,8 +89,16 @@ export function CenterControls({
     const elapsed = performance.now() - start.time;
     const distance = Math.hypot(event.clientX - start.x, event.clientY - start.y);
     if (canRoll && !rolling && elapsed <= 500 && distance >= 30 && distance / elapsed >= 0.16) {
+      const speed = distance / Math.max(1, elapsed);
+      const flickPower = Math.max(0, Math.min(1, (speed - 0.16) / 0.95));
+      setRollStrength(0.75 + flickPower * 0.8);
       onRoll();
     }
+  }
+
+  function rollFromButton(): void {
+    setRollStrength(0.9);
+    onRoll();
   }
 
   const timerPct =
@@ -145,6 +154,7 @@ export function CenterControls({
         <Dice3DStage
           dice={dice}
           rolling={rolling}
+          rollStrength={rollStrength}
           players={players}
           targetScore={targetScore}
           activeSeat={activeSeat}
@@ -173,7 +183,7 @@ export function CenterControls({
           size="lg"
           className="pig-action-btn pig-action-btn--roll w-full justify-between"
           data-busy={rolling || undefined}
-          onClick={onRoll}
+          onClick={rollFromButton}
           disabled={!canRoll}
           title="Roll the dice (R or Space)"
         >
