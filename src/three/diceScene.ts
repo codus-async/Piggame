@@ -355,8 +355,8 @@ export function createDiceScene(
   renderer.shadowMap.type = THREE.VSMShadowMap;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(24, 2.6, 0.1, 30);
-  camera.position.set(0, 2.32, 3.9);
+  const camera = new THREE.PerspectiveCamera(28, 2.6, 0.1, 30);
+  camera.position.set(0, 2.52, 4.25);
   camera.lookAt(0, -0.08, 0);
 
   // Broad fill keeps the die readable while the key light gives it a grounded
