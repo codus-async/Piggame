@@ -2,9 +2,15 @@ type AudioContextCtor = typeof AudioContext;
 
 let audioCtx: AudioContext | null = null;
 let muted = false;
+let rollAudio: HTMLAudioElement | null = null;
 let initScheduled = false;
 let warmHandle: number | null = null;
 const pendingSounds: Array<(ctx: AudioContext) => void> = [];
+const ROLL_SOUND_URL = new URL(
+  '../ElevenLabs_Rolling_dice_in_a_tabletop_game,_immersive_ambiance.mp3',
+  import.meta.url,
+).href;
+const ROLL_SOUND_OFFSET_SECONDS = 1;
 
 function getCtor(): AudioContextCtor | null {
   if (typeof window === 'undefined') return null;
@@ -92,6 +98,7 @@ export function unlockSfx(): void {
 
 export function setSfxMuted(value: boolean): void {
   muted = value;
+  if (rollAudio) rollAudio.muted = value;
 }
 
 type ToneOptions = {
@@ -179,6 +186,43 @@ function playNoise(options: NoiseOptions): void {
   scheduleInit(0);
 }
 
+function playFallbackRoll(): void {
+  playNoise({ frequency: 850, duration: 0.055, gainValue: 0.045 });
+  later(48, () => playNoise({ frequency: 1250, duration: 0.05, gainValue: 0.04 }));
+  later(105, () => playNoise({ frequency: 720, duration: 0.065, gainValue: 0.038 }));
+}
+
+function playRollClip(): void {
+  if (muted || typeof Audio === 'undefined') return;
+  try {
+    if (!rollAudio) {
+      rollAudio = new Audio(ROLL_SOUND_URL);
+      rollAudio.preload = 'auto';
+      rollAudio.muted = muted;
+    }
+    rollAudio.pause();
+    const startFromRoll = (): void => {
+      if (muted || !rollAudio) return;
+      if (!Number.isFinite(rollAudio.duration) || rollAudio.duration <= ROLL_SOUND_OFFSET_SECONDS) {
+        playFallbackRoll();
+        return;
+      }
+      rollAudio.currentTime = ROLL_SOUND_OFFSET_SECONDS;
+      void rollAudio.play().catch(playFallbackRoll);
+    };
+
+    if (rollAudio.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      startFromRoll();
+    } else {
+      rollAudio.addEventListener('loadedmetadata', startFromRoll, { once: true });
+      rollAudio.addEventListener('error', playFallbackRoll, { once: true });
+      rollAudio.load();
+    }
+  } catch {
+    playFallbackRoll();
+  }
+}
+
 function later(delay: number, callback: () => void): void {
   if (typeof window === 'undefined') return;
   window.setTimeout(callback, delay);
@@ -186,9 +230,7 @@ function later(delay: number, callback: () => void): void {
 
 export const sfx = {
   roll(): void {
-    playNoise({ frequency: 850, duration: 0.055, gainValue: 0.045 });
-    later(48, () => playNoise({ frequency: 1250, duration: 0.05, gainValue: 0.04 }));
-    later(105, () => playNoise({ frequency: 720, duration: 0.065, gainValue: 0.038 }));
+    playRollClip();
   },
   landing(): void {
     playTone({ frequency: 112, duration: 0.065, type: 'sine', gainValue: 0.08, endFrequency: 76 });
