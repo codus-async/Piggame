@@ -355,8 +355,8 @@ export function createDiceScene(
   renderer.shadowMap.type = THREE.VSMShadowMap;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(28, 2.6, 0.1, 30);
-  camera.position.set(0, 2.52, 4.25);
+  const camera = new THREE.PerspectiveCamera(36, 2.6, 0.1, 30);
+  camera.position.set(0, 2.7, 4.4);
   camera.lookAt(0, -0.08, 0);
 
   // Broad fill keeps the die readable while the key light gives it a grounded
@@ -1304,7 +1304,9 @@ export function createDiceScene(
           rt.tumbleStart = now;
           const strength = Math.max(0.65, Math.min(1.55, state.rollStrength));
           rt.velocityX = (count > 1 ? (i === 0 ? 1.45 : -1.45) : 0.65) * strength;
-          rt.velocityY = (1.65 + strength * 0.78) + i * 0.12;
+          // Keep the hop low enough to stay inside the compact dice stage;
+          // stronger flicks still add horizontal and angular energy.
+          rt.velocityY = (1.15 + strength * 0.32) + i * 0.08;
           rt.velocityZ = (i === 0 ? -0.78 : 0.72) * strength;
         }
         needsAnimation = true;
