@@ -775,6 +775,7 @@ button.pig-name:hover {
   align-items: center;
   gap: 16px;
   pointer-events: none;
+  animation: pig-fade-in 0.4s ease-out both;
 }
 
 .pig-center > * {
@@ -789,9 +790,11 @@ button.pig-name:hover {
 }
 
 .pig-timer {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  overflow: hidden;
   border: 1px solid var(--pig-border);
   border-radius: 6px;
   background: var(--pig-shell);
@@ -800,31 +803,136 @@ button.pig-name:hover {
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition:
+    opacity 0.2s ease,
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s,
+    background-color 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease;
 }
 
 .pig-timer[data-visible='false'] {
   visibility: hidden;
   opacity: 0;
+  transform: translateY(-4px) scale(0.9);
+  transition:
+    opacity 0.18s ease,
+    transform 0.22s ease,
+    visibility 0s linear 0.22s;
 }
 
 .pig-timer[data-warn='true'] {
   border-color: var(--pig-danger);
   background: var(--pig-danger-bg);
   color: var(--pig-danger);
+  animation: pig-timer-warn 1s ease-in-out infinite;
+}
+
+.pig-timer-fill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  transform-origin: left center;
+  transition: transform 0.55s linear;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.pig-timer[data-warn='true'] .pig-timer-fill {
+  background: color-mix(in srgb, var(--pig-danger) 20%, transparent);
+}
+
+.pig-timer > :not(.pig-timer-fill) {
+  position: relative;
+  z-index: 1;
+}
+
+.pig-timer-icon {
+  display: inline-block;
+  flex: none;
+}
+
+.pig-timer-value {
+  display: inline-block;
+  min-width: 24px;
+  transform-origin: 50% 60%;
+  animation: pig-tick-pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.pig-timer[data-visible='false'] .pig-timer-value {
+  animation: none;
 }
 
 .pig-dice-stage {
   position: relative;
   display: flex;
-  width: 236px;
+  width: 320px;
   max-width: calc(100vw - 32px);
-  height: 104px;
+  aspect-ratio: 2.6 / 1;
+  height: auto;
   align-items: center;
   justify-content: center;
 }
 
+.pig-dice-stage::before {
+  content: '';
+  position: absolute;
+  inset: 6% 10%;
+  z-index: 0;
+  border-radius: 999px;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--primary) 13%, transparent),
+    transparent 70%
+  );
+  opacity: 0.55;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+
+.pig-dice-stage[data-rolling]::before {
+  opacity: 1;
+  animation: pig-stage-breathe 0.8s ease-in-out infinite;
+}
+
+.pig-dice-stage[data-result='danger']::before {
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--pig-danger) 22%, transparent),
+    transparent 70%
+  );
+}
+
+.pig-stage-burst {
+  --burst: var(--primary);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  width: 150px;
+  height: 150px;
+  margin: -75px 0 0 -75px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--burst) 55%, transparent),
+    transparent 68%
+  );
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.pig-stage-burst[data-kind='danger'] {
+  --burst: var(--pig-danger);
+}
+
 .pig-dice-fallback {
+  position: relative;
+  z-index: 1;
   display: flex;
   width: 100%;
   height: 100%;
@@ -849,12 +957,13 @@ button.pig-name:hover {
 .pig-dice-canvas {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: block;
   width: 100%;
   height: 100%;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.18s ease;
+  transition: opacity 0.2s ease;
 }
 
 .pig-dice-canvas[data-ready='true'] {
@@ -963,6 +1072,52 @@ button.pig-name:hover {
   width: 100%;
 }
 
+.pig-action-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.pig-action-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.pig-action-icon {
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.pig-action-btn--roll:hover:not(:disabled) .pig-action-icon {
+  transform: rotate(-16deg) scale(1.14);
+}
+
+.pig-action-btn--hold:hover:not(:disabled) .pig-action-icon {
+  transform: translateY(-2px) scale(1.12);
+}
+
+.pig-action-btn:active:not(:disabled) .pig-action-icon {
+  transform: scale(0.88);
+}
+
+.pig-action-btn--roll[data-busy='true'] .pig-action-icon {
+  animation: pig-action-spin 0.9s linear infinite;
+}
+
+.pig-action-btn--roll[data-busy='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 25%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 75%
+  );
+  transform: translateX(-110%);
+  animation: pig-btn-shimmer 1.05s linear infinite;
+  pointer-events: none;
+}
+
 .pig-undo-slot {
   display: flex;
   height: 30px;
@@ -978,8 +1133,17 @@ button.pig-name:hover {
 }
 
 .pig-undo-btn[data-visible='false'] {
-  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.96);
   pointer-events: none;
+}
+
+.pig-undo-icon {
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.pig-undo-btn:hover:not(:disabled) .pig-undo-icon {
+  transform: rotate(-35deg);
 }
 
 /* Settings popover -------------------------------------------------------- */
@@ -999,13 +1163,34 @@ button.pig-name:hover {
   color: var(--popover-foreground);
   box-shadow: var(--pig-shadow-popover);
   outline: none;
-  animation: pig-popover-in 0.14s ease-out;
+  transform-origin: top right;
+  animation: pig-popover-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pig-settings-content > * {
+  animation: pig-row-in 0.24s ease-out both;
+}
+
+.pig-settings-content > :nth-child(2) {
+  animation-delay: 30ms;
+}
+
+.pig-settings-content > :nth-child(3) {
+  animation-delay: 55ms;
+}
+
+.pig-settings-content > :nth-child(4) {
+  animation-delay: 80ms;
+}
+
+.pig-settings-content > :nth-child(5) {
+  animation-delay: 105ms;
 }
 
 @keyframes pig-popover-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(-7px) scale(0.95);
   }
   to {
     opacity: 1;
@@ -1095,13 +1280,22 @@ label.pig-row-label {
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .pig-segment[data-active='true'] {
   background: var(--popover);
   color: var(--popover-foreground);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  animation: pig-segment-pop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.pig-segment:not(:disabled):active {
+  transform: scale(0.94);
 }
 
 .pig-segment:disabled {
@@ -1128,17 +1322,28 @@ label.pig-row-label {
   border: 1px solid color-mix(in srgb, var(--foreground) 18%, transparent);
   border-radius: 999px;
   padding: 0;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  transition:
+    transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.18s ease;
 }
 
 .pig-swatch[data-active='true'] {
   box-shadow:
     0 0 0 2px var(--popover),
     0 0 0 4px var(--foreground);
+  transform: scale(1.1);
+}
+
+.pig-swatch[data-active='true'] svg {
+  animation: pig-swatch-pop 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .pig-swatch:hover {
-  transform: scale(1.08);
+  transform: scale(1.14);
+}
+
+.pig-swatch:active {
+  transform: scale(0.92);
 }
 
 .pig-swatch:focus-visible {
@@ -1175,11 +1380,17 @@ label.pig-row-label {
   border-radius: 999px;
   background: var(--input);
   padding: 0;
-  transition: background-color 0.15s ease;
+  transition:
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
 }
 
 .pig-switch[data-state='checked'] {
   background: var(--primary);
+}
+
+.pig-switch:active:not(:disabled) {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent);
 }
 
 .pig-switch:focus-visible {
@@ -1200,7 +1411,7 @@ label.pig-row-label {
   background: var(--background);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
   transform: translateX(0);
-  transition: transform 0.15s ease;
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .pig-switch[data-state='checked'] .pig-switch-thumb {
