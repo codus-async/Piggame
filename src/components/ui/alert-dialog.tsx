@@ -1,56 +1,137 @@
-import type * as React from 'react';
-import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog';
+import {
+  cloneElement,
+  createContext,
+  isValidElement,
+  useCallback,
+  useContext,
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
+import { useModalLayer } from './modal';
 import { buttonVariants } from './button';
 
-function AlertDialog(props: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
+interface AlertDialogContextValue {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  titleId: string;
+  descriptionId: string;
 }
 
-function AlertDialogTrigger(props: React.ComponentProps<typeof AlertDialogPrimitive.Trigger>) {
-  return <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />;
+const AlertDialogContext = createContext<AlertDialogContextValue | null>(null);
+
+interface AlertDialogProps {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children?: ReactNode;
 }
 
-function AlertDialogPortal(props: React.ComponentProps<typeof AlertDialogPrimitive.Portal>) {
-  return <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" {...props} />;
-}
+function AlertDialog({ open: controlledOpen, onOpenChange, children }: AlertDialogProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  const open = controlledOpen ?? uncontrolledOpen;
 
-function AlertDialogOverlay({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Overlay>) {
+  const setOpen = useCallback(
+    (next: boolean): void => {
+      if (controlledOpen === undefined) setUncontrolledOpen(next);
+      onOpenChangeRef.current?.(next);
+    },
+    [controlledOpen],
+  );
+  const baseId = useId();
+
   return (
-    <AlertDialogPrimitive.Overlay
-      data-slot="alert-dialog-overlay"
-      className={cn(
-        'fixed inset-0 z-50 bg-black/45 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-        className,
-      )}
+    <AlertDialogContext.Provider
+      value={{
+        open,
+        setOpen,
+        titleId: `${baseId}-title`,
+        descriptionId: `${baseId}-description`,
+      }}
+    >
+      {children}
+    </AlertDialogContext.Provider>
+  );
+}
+
+function AlertDialogTrigger({
+  asChild = false,
+  children,
+  onClick,
+  ...props
+}: ComponentProps<'button'> & { asChild?: boolean }) {
+  const context = useContext(AlertDialogContext);
+
+  if (asChild && isValidElement(children)) {
+    const child = children as ReactElement<{
+      onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+    }>;
+    return cloneElement(child, {
+      onClick: (event: MouseEvent<HTMLButtonElement>) => {
+        child.props.onClick?.(event);
+        if (!event.defaultPrevented) context?.setOpen(true);
+      },
+    });
+  }
+
+  return (
+    <button
+      type="button"
       {...props}
-    />
+      onClick={event => {
+        onClick?.(event);
+        if (!event.defaultPrevented) context?.setOpen(true);
+      }}
+    >
+      {children}
+    </button>
   );
 }
 
-function AlertDialogContent({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
-  return (
-    <AlertDialogPortal>
-      <AlertDialogOverlay />
-      <AlertDialogPrimitive.Content
-        data-slot="alert-dialog-content"
-        className={cn(
-          'bg-background fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border p-6 shadow-xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:max-w-md',
-          className,
-        )}
-        {...props}
+function AlertDialogContent({ className, children, ...props }: ComponentProps<'div'>) {
+  const context = useContext(AlertDialogContext);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const open = Boolean(context?.open);
+  useModalLayer(open, context?.setOpen, panelRef);
+
+  if (!context || !open) return null;
+
+  return createPortal(
+    <>
+      <div
+        className="pig-modal-overlay"
+        data-slot="alert-dialog-overlay"
+        aria-hidden="true"
+        onClick={event => {
+          if (event.target === event.currentTarget) context.setOpen(false);
+        }}
       />
-    </AlertDialogPortal>
+      <div
+        ref={panelRef}
+        data-slot="alert-dialog-content"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={context.titleId}
+        aria-describedby={context.descriptionId}
+        tabIndex={-1}
+        className={cn('pig-dialog-surface pig-alert-dialog', className)}
+        {...props}
+      >
+        {children}
+      </div>
+    </>,
+    document.body,
   );
 }
 
-function AlertDialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
+function AlertDialogHeader({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="alert-dialog-header"
@@ -60,7 +141,7 @@ function AlertDialogHeader({ className, ...props }: React.ComponentProps<'div'>)
   );
 }
 
-function AlertDialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
+function AlertDialogFooter({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="alert-dialog-footer"
@@ -70,49 +151,56 @@ function AlertDialogFooter({ className, ...props }: React.ComponentProps<'div'>)
   );
 }
 
-function AlertDialogTitle({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Title>) {
+function AlertDialogTitle({ className, ...props }: ComponentProps<'h2'>) {
+  const context = useContext(AlertDialogContext);
   return (
-    <AlertDialogPrimitive.Title
+    <h2
       data-slot="alert-dialog-title"
+      id={context?.titleId}
       className={cn('text-lg font-semibold tracking-tight', className)}
       {...props}
     />
   );
 }
 
-function AlertDialogDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Description>) {
+function AlertDialogDescription({ className, ...props }: ComponentProps<'p'>) {
+  const context = useContext(AlertDialogContext);
   return (
-    <AlertDialogPrimitive.Description
+    <p
       data-slot="alert-dialog-description"
+      id={context?.descriptionId}
       className={cn('text-muted-foreground text-sm leading-relaxed', className)}
       {...props}
     />
   );
 }
 
-function AlertDialogAction({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Action>) {
+function AlertDialogAction({ className, onClick, ...props }: ComponentProps<'button'>) {
+  const context = useContext(AlertDialogContext);
   return (
-    <AlertDialogPrimitive.Action className={cn(buttonVariants({ size: 'sm' }), className)} {...props} />
+    <button
+      type="button"
+      className={cn(buttonVariants({ size: 'sm' }), className)}
+      {...props}
+      onClick={event => {
+        onClick?.(event);
+        if (!event.defaultPrevented) context?.setOpen(false);
+      }}
+    />
   );
 }
 
-function AlertDialogCancel({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Cancel>) {
+function AlertDialogCancel({ className, onClick, ...props }: ComponentProps<'button'>) {
+  const context = useContext(AlertDialogContext);
   return (
-    <AlertDialogPrimitive.Cancel
+    <button
+      type="button"
       className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), className)}
       {...props}
+      onClick={event => {
+        onClick?.(event);
+        if (!event.defaultPrevented) context?.setOpen(false);
+      }}
     />
   );
 }
@@ -125,8 +213,6 @@ export {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogOverlay,
-  AlertDialogPortal,
   AlertDialogTitle,
   AlertDialogTrigger,
 };

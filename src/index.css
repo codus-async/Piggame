@@ -1018,9 +1018,98 @@ label.pig-row-label {
 
 /* Dialogs and activity ---------------------------------------------------- */
 
+.pig-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.45);
+  animation: pig-overlay-in 0.14s ease-out;
+}
+
+.pig-dialog-surface {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 61;
+  display: grid;
+  width: calc(100% - 2rem);
+  max-width: 32rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translate(-50%, -50%);
+  gap: 1rem;
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 24px 64px -20px rgba(0, 0, 0, 0.35);
+  outline: none;
+  animation: pig-dialog-in 0.16s ease-out;
+}
+
+.pig-alert-dialog {
+  max-width: 28rem;
+}
+
+@keyframes pig-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pig-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.pig-dialog-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  padding: 0;
+  color: var(--muted-foreground);
+  opacity: 0.65;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.pig-dialog-close:hover {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.pig-dialog-close:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.pig-dialog-close svg {
+  width: 16px;
+  height: 16px;
+}
+
 .pig-dialog {
   border-radius: 14px;
   background: var(--popover);
+  color: var(--popover-foreground);
   box-shadow: 0 24px 64px -20px rgba(0, 0, 0, 0.35);
 }
 
