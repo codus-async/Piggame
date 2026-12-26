@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Pencil } from 'lucide-react';
-import type { Seat } from '@shared/types';
+import type { EngineEventType, Seat } from '@shared/types';
 import { Button } from '@/components/ui/button';
 import { playOnce, prefersReducedMotion, useAnimatedNumber } from '@/lib/motion';
 import { cn } from '@/lib/utils';
@@ -22,6 +22,9 @@ interface PlayerPanelProps {
   onRename: (seat: Seat, name: string) => void;
   aiThinking: boolean;
   animateCurrentKey?: number;
+  eventSeq?: number;
+  eventType?: EngineEventType | null;
+  eventSeat?: Seat | null;
 }
 
 export const PlayerPanel = memo(function PlayerPanel({
@@ -39,17 +42,28 @@ export const PlayerPanel = memo(function PlayerPanel({
   onRename,
   aiThinking,
   animateCurrentKey,
+  eventSeq = 0,
+  eventType = null,
+  eventSeat = null,
 }: PlayerPanelProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
   const skipCommitRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const currentRef = useRef<HTMLDivElement>(null);
   const scoreRef = useRef<HTMLParagraphElement>(null);
+  const sheenRef = useRef<HTMLSpanElement>(null);
+  const flashRef = useRef<HTMLSpanElement>(null);
   const bumpAnimationRef = useRef<Animation | null>(null);
   const scoreAnimationRef = useRef<Animation | null>(null);
+  const eventAnimationRef = useRef<Animation | null>(null);
+  const flashAnimationRef = useRef<Animation | null>(null);
   const didMountRef = useRef(false);
+  const didActiveMountRef = useRef(false);
+  const previousActiveRef = useRef(active);
   const previousScoreRef = useRef(score);
+  const previousEventSeqRef = useRef(eventSeq);
 
   useEffect(() => {
     if (!editing) setDraft(name);
@@ -89,6 +103,28 @@ export const PlayerPanel = memo(function PlayerPanel({
     }
   }, [animateCurrentKey]);
 
+  // A newly active player's Current card gently pops into focus.
+  useEffect(() => {
+    if (!didActiveMountRef.current) {
+      didActiveMountRef.current = true;
+      previousActiveRef.current = active;
+      return;
+    }
+    if (previousActiveRef.current === active) return;
+    previousActiveRef.current = active;
+    if (!active) return;
+    bumpAnimationRef.current?.cancel();
+    bumpAnimationRef.current = playOnce(
+      currentRef.current,
+      [
+        { transform: 'scale(0.94) translateY(3px)' },
+        { transform: 'scale(1.06) translateY(-2px)', offset: 0.55 },
+        { transform: 'scale(1) translateY(0)' },
+      ],
+      { duration: 420, easing: 'cubic-bezier(0.22, 1.35, 0.36, 1)' },
+    );
+  }, [active]);
+
   // Banked scores get a springy bump whenever they change.
   useEffect(() => {
     if (previousScoreRef.current === score) return;
@@ -106,10 +142,69 @@ export const PlayerPanel = memo(function PlayerPanel({
     );
   }, [score]);
 
+  // Panel-level reaction to authoritative game events for this seat.
+  useEffect(() => {
+    if (eventSeq === previousEventSeqRef.current) return;
+    previousEventSeqRef.current = eventSeq;
+    if (!eventType || eventSeat !== seat) return;
+
+    if (eventType === 'bust' || eventType === 'snakeEyes') {
+      const strong = eventType === 'snakeEyes';
+      eventAnimationRef.current?.cancel();
+      eventAnimationRef.current = playOnce(
+        panelRef.current,
+        [
+          { transform: 'translate3d(0, 0, 0)' },
+          { transform: `translate3d(${strong ? -6 : -4}px, 0, 0)`, offset: 0.16 },
+          { transform: `translate3d(${strong ? 5 : 4}px, 0, 0)`, offset: 0.34 },
+          { transform: `translate3d(${strong ? -3 : -2}px, 0, 0)`, offset: 0.52 },
+          { transform: 'translate3d(1px, 0, 0)', offset: 0.72 },
+          { transform: 'translate3d(0, 0, 0)' },
+        ],
+        { duration: strong ? 480 : 380, easing: 'ease-out' },
+      );
+      flashAnimationRef.current?.cancel();
+      flashAnimationRef.current = playOnce(
+        flashRef.current,
+        [
+          { opacity: 0 },
+          { opacity: strong ? 0.85 : 0.6, offset: 0.12 },
+          { opacity: 0 },
+        ],
+        { duration: strong ? 720 : 560, easing: 'ease-out' },
+      );
+      return;
+    }
+
+    if (
+      eventType === 'hold' ||
+      eventType === 'win' ||
+      eventType === 'doubles' ||
+      eventType === 'undo'
+    ) {
+      eventAnimationRef.current?.cancel();
+      eventAnimationRef.current = playOnce(
+        sheenRef.current,
+        [
+          { opacity: 0, transform: 'translate3d(-130%, 0, 0) skewX(-16deg)' },
+          {
+            opacity: 0.85,
+            transform: 'translate3d(20%, 0, 0) skewX(-16deg)',
+            offset: 0.45,
+          },
+          { opacity: 0, transform: 'translate3d(150%, 0, 0) skewX(-16deg)' },
+        ],
+        { duration: eventType === 'undo' ? 420 : 680, easing: 'ease-out' },
+      );
+    }
+  }, [eventSeq, eventType, eventSeat, seat]);
+
   useEffect(() => {
     return () => {
       bumpAnimationRef.current?.cancel();
       scoreAnimationRef.current?.cancel();
+      eventAnimationRef.current?.cancel();
+      flashAnimationRef.current?.cancel();
     };
   }, []);
 
@@ -157,13 +252,21 @@ export const PlayerPanel = memo(function PlayerPanel({
 
   return (
     <section
+      ref={panelRef}
       className={cn('pig-panel', seat === 0 ? 'pig-panel--0' : 'pig-panel--1')}
       data-active={active}
       data-winner={winner}
       data-ai-thinking={aiThinking}
+      data-seat={seat}
+      data-event={
+        eventType && eventSeat === seat ? eventType : undefined
+      }
       aria-label={`${name || `Player ${seat + 1}`} panel`}
       aria-current={active ? 'true' : undefined}
     >
+      <span ref={sheenRef} className="pig-panel-sheen" aria-hidden="true" />
+      <span ref={flashRef} className="pig-panel-flash" aria-hidden="true" />
+
       <div className="pig-progress" aria-hidden="true">
         <div
           className="pig-progress-pending"
@@ -238,7 +341,10 @@ export const PlayerPanel = memo(function PlayerPanel({
         className="pig-current"
         aria-label={`${name} current turn ${shownCurrent}`}
       >
-        <span className="pig-current-label">Current</span>
+        <span className="pig-current-label">
+          <span className="pig-current-dot" aria-hidden="true" />
+          Current
+        </span>
         <span className="pig-current-value">{animatedCurrent}</span>
       </div>
     </section>

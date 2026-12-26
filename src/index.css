@@ -239,6 +239,7 @@ html.dark[data-accent='emerald'] {
 
 .pig-shell {
   position: relative;
+  isolation: isolate;
   width: 100%;
   max-width: 960px;
   height: clamp(600px, calc(100dvh - 48px), 680px);
@@ -249,6 +250,29 @@ html.dark[data-accent='emerald'] {
   border-radius: 16px;
   background: var(--pig-shell);
   box-shadow: var(--pig-shadow-shell);
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+  animation: pig-shell-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pig-accent-sweep {
+  position: absolute;
+  top: -25%;
+  bottom: -25%;
+  left: 0;
+  z-index: 30;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--primary) 32%, transparent),
+    transparent
+  );
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
 }
 
 .pig-confetti {
@@ -312,17 +336,29 @@ html.dark[data-accent='emerald'] {
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+  transition: color 0.2s ease;
+  animation: pig-caption-in 0.28s ease-out both;
+}
+
+.pig-target-caption[data-online='true'] {
+  color: var(--primary);
+  font-weight: 600;
 }
 
 .pig-target-button {
   border: none;
   background: transparent;
   padding: 0;
-  transition: color 0.15s ease;
+  transition: color 0.15s ease, transform 0.15s ease;
 }
 
 .pig-target-button:hover {
   color: var(--pig-fg);
+  transform: translateY(-1px);
+}
+
+.pig-target-button:active {
+  transform: translateY(0) scale(0.98);
 }
 
 .pig-header-actions {
@@ -336,12 +372,53 @@ html.dark[data-accent='emerald'] {
   height: 32px;
   border-radius: 8px;
   color: var(--pig-muted);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.pig-icon-btn svg {
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .pig-icon-btn[data-state='open'],
 .pig-icon-btn:hover {
   background: var(--accent);
   color: var(--accent-foreground);
+}
+
+.pig-icon-btn:hover {
+  transform: translateY(-1px);
+}
+
+.pig-icon-btn:active {
+  transform: translateY(0) scale(0.9);
+}
+
+.pig-icon-btn--new:hover svg {
+  transform: rotate(-55deg) scale(1.08);
+}
+
+.pig-icon-btn:hover svg {
+  transform: scale(1.12);
+}
+
+.pig-icon-btn--new:hover svg {
+  transform: rotate(-55deg) scale(1.08);
+}
+
+.pig-icon-btn--mute[data-muted='true'] svg {
+  color: var(--primary);
+}
+
+.pig-brand svg {
+  transform-origin: 50% 70%;
+  animation: pig-brand-bob 4.6s ease-in-out infinite;
+}
+
+.pig-brand:hover svg {
+  animation-duration: 1.1s;
 }
 
 /* Board ------------------------------------------------------------------- */
@@ -365,6 +442,62 @@ html.dark[data-accent='emerald'] {
   overflow: hidden;
   background: var(--pig-surface);
   transition: background-color 0.25s ease;
+  animation: pig-panel-in 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pig-panel--1 {
+  animation-delay: 45ms;
+}
+
+.pig-panel::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--primary), transparent);
+  opacity: 0;
+  transform: scaleX(0.2);
+  transition:
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.3s ease;
+  pointer-events: none;
+}
+
+.pig-panel[data-active='true']::before,
+.pig-panel[data-winner='true']::before {
+  opacity: 0.8;
+  transform: scaleX(1);
+}
+
+.pig-panel-sheen {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 46%;
+  background: linear-gradient(
+    100deg,
+    transparent,
+    color-mix(in srgb, var(--primary) 22%, transparent) 50%,
+    transparent
+  );
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.pig-panel-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--pig-danger-bg);
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
 }
 
 .pig-panel--0 {
@@ -392,7 +525,7 @@ html.dark[data-accent='emerald'] {
   inset: 0;
   width: 100%;
   transform-origin: left center;
-  transition: transform 0.3s ease;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
@@ -406,6 +539,10 @@ html.dark[data-accent='emerald'] {
 
 .pig-panel[data-ai-thinking='true'] .pig-progress {
   animation: pig-pulse 1.1s ease-in-out infinite;
+}
+
+.pig-panel[data-ai-thinking='true'] .pig-progress-pending {
+  animation: pig-progress-sweep 1s ease-in-out infinite;
 }
 
 .pig-player-info {
@@ -438,7 +575,7 @@ html.dark[data-accent='emerald'] {
   font-size: 24px;
   font-weight: 400;
   letter-spacing: -0.025em;
-  transition: color 0.2s ease;
+  transition: color 0.2s ease, transform 0.2s ease;
 }
 
 .pig-panel[data-active='true'] .pig-name {
@@ -448,6 +585,7 @@ html.dark[data-accent='emerald'] {
 
 button.pig-name:hover {
   color: var(--pig-fg);
+  transform: translateY(-1px);
 }
 
 .pig-name-input {
@@ -465,6 +603,7 @@ button.pig-name:hover {
   text-align: center;
   outline: none;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
+  animation: pig-input-in 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .pig-edit-name {
@@ -501,6 +640,10 @@ button.pig-name:hover {
   background: var(--pig-success);
 }
 
+.pig-presence-dot[data-online='true'] {
+  animation: pig-presence-pulse 2s ease-in-out infinite;
+}
+
 .pig-presence-dot[data-online='false'] {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--pig-border-strong);
@@ -508,6 +651,7 @@ button.pig-name:hover {
 
 .pig-presence-dot[data-online='waiting'] {
   background: var(--pig-border-strong);
+  animation: pig-presence-pulse 1.6s ease-in-out infinite;
 }
 
 .pig-score {
@@ -531,7 +675,12 @@ button.pig-name:hover {
   color: var(--primary);
 }
 
+.pig-panel[data-winner='true'] .pig-score {
+  animation: pig-winner-pop 0.9s cubic-bezier(0.22, 1.3, 0.36, 1) both;
+}
+
 .pig-current {
+  position: relative;
   display: flex;
   width: 176px;
   flex-direction: column;
@@ -545,16 +694,37 @@ button.pig-name:hover {
   transition:
     opacity 0.25s ease,
     background-color 0.25s ease,
-    border-color 0.25s ease;
+    border-color 0.25s ease,
+    box-shadow 0.3s ease,
+    transform 0.25s ease;
+}
+
+.pig-current::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--primary);
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 0.32s ease;
+  pointer-events: none;
 }
 
 .pig-panel[data-active='true'] .pig-current {
   border-color: var(--pig-accent-pending);
   background: var(--pig-accent-soft);
+  box-shadow: 0 10px 24px -16px color-mix(in srgb, var(--primary) 60%, transparent);
   opacity: 1;
 }
 
+.pig-panel[data-active='true'] .pig-current::after {
+  opacity: 0.4;
+}
+
 .pig-current-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--pig-muted);
   font-size: 11px;
   font-weight: 600;
@@ -562,8 +732,25 @@ button.pig-name:hover {
   text-transform: uppercase;
 }
 
+.pig-current-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--primary);
+  opacity: 0;
+  transform: scale(0.5);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
 .pig-panel[data-active='true'] .pig-current-label {
   color: var(--primary);
+}
+
+.pig-panel[data-active='true'] .pig-current-dot {
+  opacity: 1;
+  transform: scale(1);
+  animation: pig-dot-pulse 1.7s ease-in-out infinite;
 }
 
 .pig-current-value {

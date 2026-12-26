@@ -48,7 +48,11 @@ export function Header({
           title={captionLabel}
           aria-label={captionLabel}
         >
-          <span className="pig-target-caption" data-online={captionOnline}>
+          <span
+            key={caption}
+            className="pig-target-caption"
+            data-online={captionOnline}
+          >
             {caption}
           </span>
         </button>
@@ -59,7 +63,7 @@ export function Header({
           type="button"
           variant="ghost"
           size="icon"
-          className="pig-icon-btn"
+          className="pig-icon-btn pig-icon-btn--new"
           onClick={onNewGame}
           aria-label={newGameLabel}
           title={newGameTitle}
@@ -70,7 +74,7 @@ export function Header({
           type="button"
           variant="ghost"
           size="icon"
-          className="pig-icon-btn"
+          className="pig-icon-btn pig-icon-btn--activity"
           onClick={() => onActivityOpenChange(!activityOpen)}
           aria-label="Activity, stats and rules"
           aria-haspopup="dialog"
@@ -83,10 +87,11 @@ export function Header({
           type="button"
           variant="ghost"
           size="icon"
-          className="pig-icon-btn"
+          className="pig-icon-btn pig-icon-btn--mute"
           onClick={onToggleMute}
           aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
           aria-pressed={muted}
+          data-muted={muted}
           title={muted ? 'Unmute sounds (M)' : 'Mute sounds (M)'}
         >
           {muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}

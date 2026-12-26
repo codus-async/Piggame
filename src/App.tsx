@@ -23,6 +23,7 @@ import { useOnlineGame } from '@/hooks/useOnlineGame';
 import { usePigGame } from '@/hooks/usePigGame';
 import { sfx, warmSfx } from '@/lib/audio';
 import { stopConfetti } from '@/lib/confetti';
+import { playOnce } from '@/lib/motion';
 import { readRoomFromLocation } from '@/lib/online/client';
 import { loadLocalState } from '@/lib/storage';
 import type {
@@ -79,6 +80,13 @@ export default function App() {
   const [confirm, setConfirm] = useState<ConfirmKind>(null);
   // Only used as the default display name when auto-joining from ?room=CODE.
   const [savedName] = useState(() => loadLocalState().names[0]);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLElement>(null);
+  const accentSweepRef = useRef<HTMLSpanElement>(null);
+  const boardAnimRef = useRef<Animation | null>(null);
+  const sweepAnimRef = useRef<Animation | null>(null);
+  const seenEventSeqRef = useRef<number | null>(null);
+  const seenAccentRef = useRef<string | null>(null);
 
   const online = useOnlineGame({ defaultName: savedName });
   const local = usePigGame({
@@ -94,6 +102,10 @@ export default function App() {
   const inOnlineRoom = onlineView !== null;
   const viewMatch = onlineView ? onlineView.match : local.match;
   const viewConfig = viewMatch.config;
+  const viewEventType = viewMatch.lastEvent?.type ?? null;
+  const viewEventSeat = viewMatch.lastEvent?.seat ?? null;
+  const viewPhase =
+    inOnlineRoom && onlineView?.status === 'waiting' ? 'waiting' : viewMatch.phase;
   const viewNames: [string, string] = [
     viewMatch.players[0].name,
     viewMatch.players[1].name,
@@ -122,6 +134,71 @@ export default function App() {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', dark ? '#09090b' : '#f4f4f5');
   }, [local.ui.themeMode, local.ui.accent]);
+
+  // A light accent sweep across the shell when the player picks a new palette.
+  useEffect(() => {
+    if (seenAccentRef.current === null) {
+      seenAccentRef.current = local.ui.accent;
+      return;
+    }
+    if (seenAccentRef.current === local.ui.accent) return;
+    seenAccentRef.current = local.ui.accent;
+    sweepAnimRef.current?.cancel();
+    sweepAnimRef.current = playOnce(
+      accentSweepRef.current,
+      [
+        { opacity: 0, transform: 'translateX(-120%) skewX(-18deg)' },
+        { opacity: 0.55, transform: 'translateX(-10%) skewX(-18deg)', offset: 0.4 },
+        { opacity: 0, transform: 'translateX(130%) skewX(-18deg)' },
+      ],
+      { duration: 760, easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)' },
+    );
+  }, [local.ui.accent]);
+
+  // Whole-board reaction to authoritative events: a short shake on busts and
+  // snake eyes, a soft lift on holds. Dialogs, panels and confetti animate too.
+  useEffect(() => {
+    if (seenEventSeqRef.current === null) {
+      seenEventSeqRef.current = viewMatch.eventSeq;
+      return;
+    }
+    if (seenEventSeqRef.current === viewMatch.eventSeq) return;
+    seenEventSeqRef.current = viewMatch.eventSeq;
+    const type = viewEventType;
+    if (!type) return;
+    boardAnimRef.current?.cancel();
+    if (type === 'bust' || type === 'snakeEyes') {
+      const strong = type === 'snakeEyes';
+      boardAnimRef.current = playOnce(
+        boardRef.current,
+        [
+          { transform: 'translate3d(0, 0, 0)' },
+          { transform: `translate3d(${strong ? -5 : -3}px, 0, 0)`, offset: 0.16 },
+          { transform: `translate3d(${strong ? 4 : 3}px, 0, 0)`, offset: 0.34 },
+          { transform: `translate3d(${strong ? -2 : -1}px, 0, 0)`, offset: 0.54 },
+          { transform: 'translate3d(0, 0, 0)' },
+        ],
+        { duration: strong ? 460 : 360, easing: 'ease-out' },
+      );
+    } else if (type === 'hold' || type === 'undo') {
+      boardAnimRef.current = playOnce(
+        boardRef.current,
+        [
+          { transform: 'translate3d(0, 0, 0)' },
+          { transform: 'translate3d(0, -2px, 0)', offset: 0.35 },
+          { transform: 'translate3d(0, 0, 0)' },
+        ],
+        { duration: 360, easing: 'cubic-bezier(0.22, 1.2, 0.36, 1)' },
+      );
+    }
+  }, [viewMatch.eventSeq, viewEventType]);
+
+  useEffect(() => {
+    return () => {
+      boardAnimRef.current?.cancel();
+      sweepAnimRef.current?.cancel();
+    };
+  }, []);
 
   // Online turn countdown is driven by the server's absolute deadline.
   const [onlineNow, setOnlineNow] = useState(() => Date.now());
@@ -305,6 +382,9 @@ export default function App() {
       onRename: handleRename,
       aiThinking,
       animateCurrentKey: player.current,
+      eventSeq: viewMatch.eventSeq,
+      eventType: viewEventType,
+      eventSeat: viewEventSeat,
     };
   };
 
@@ -502,7 +582,8 @@ export default function App() {
   return (
     <div className="pig-app">
       <ConfettiCanvas />
-      <div className="pig-shell">
+      <div ref={shellRef} className="pig-shell">
+        <span ref={accentSweepRef} className="pig-accent-sweep" aria-hidden="true" />
         <Header
           caption={headerCaption}
           captionLabel={onlineView ? 'Open online room' : 'Game settings'}
@@ -548,7 +629,7 @@ export default function App() {
           }
         />
 
-        <main className="pig-board">
+        <main ref={boardRef} className="pig-board">
           <PlayerPanel {...makePanel(0)} />
           <CenterControls
             timer={timerView}
@@ -558,6 +639,23 @@ export default function App() {
             canUndo={canUndo}
             undoVisible={canUndo}
             rolling={rolling}
+            players={[
+              {
+                score: viewMatch.players[0].score,
+                current: viewMatch.players[0].current,
+              },
+              {
+                score: viewMatch.players[1].score,
+                current: viewMatch.players[1].current,
+              },
+            ]}
+            targetScore={viewConfig.targetScore}
+            activeSeat={viewMatch.activeSeat}
+            phase={viewPhase}
+            winner={viewMatch.winner}
+            eventSeq={viewMatch.eventSeq}
+            eventType={viewEventType}
+            eventSeat={viewEventSeat}
             onRoll={handleRoll}
             onHold={handleHold}
             onUndo={handleUndo}

@@ -144,7 +144,9 @@ export function OnlineDialog({
         {showConnecting && (
           <>
             <div className="pig-connecting" role="status" aria-live="polite">
-              <Loader2 className="animate-spin" size={22} aria-hidden="true" />
+              <span className="pig-connecting-spinner" aria-hidden="true">
+                <Loader2 className="animate-spin" size={22} />
+              </span>
               <div>
                 <div className="pig-connecting-title">
                   {online.roomCode ? `Joining room ${online.roomCode}…` : 'Creating your room…'}
