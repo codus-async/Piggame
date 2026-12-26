@@ -1,3 +1,4 @@
+import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { Dices, PiggyBank, Timer, Undo2 } from 'lucide-react';
 import type { EngineEventType, MatchPhase, Seat } from '@shared/types';
 import { Button } from '@/components/ui/button';
@@ -58,6 +59,39 @@ export function CenterControls({
   onHold,
   onUndo,
 }: CenterControlsProps) {
+  const flickStart = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    time: number;
+  } | null>(null);
+
+  function beginDiceFlick(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (!canRoll || rolling || event.button !== 0) return;
+    if ((event.target as HTMLElement).closest('button')) return;
+    flickStart.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      time: performance.now(),
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function finishDiceFlick(event: ReactPointerEvent<HTMLDivElement>): void {
+    const start = flickStart.current;
+    flickStart.current = null;
+    if (!start || start.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const elapsed = performance.now() - start.time;
+    const distance = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+    if (canRoll && !rolling && elapsed <= 500 && distance >= 30 && distance / elapsed >= 0.16) {
+      onRoll();
+    }
+  }
+
   const timerPct =
     timer.totalSeconds > 0
       ? Math.max(0, Math.min(1, timer.seconds / timer.totalSeconds))
@@ -97,12 +131,16 @@ export function CenterControls({
       <div
         className="pig-dice-stage"
         role="group"
-        aria-label="Dice"
+        aria-label={canRoll && !rolling ? 'Dice. Flick to roll.' : 'Dice'}
         aria-busy={rolling}
+        data-flickable={canRoll && !rolling || undefined}
         data-rolling={rolling || undefined}
         data-bust={busting || undefined}
         data-result={dangerEvent ? 'danger' : eventSeq > 0 ? 'accent' : undefined}
         data-count={dice.length}
+        onPointerDown={beginDiceFlick}
+        onPointerUp={finishDiceFlick}
+        onPointerCancel={() => { flickStart.current = null; }}
       >
         <Dice3DStage
           dice={dice}

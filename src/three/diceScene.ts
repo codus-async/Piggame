@@ -140,7 +140,7 @@ const TABLE_DEPTH = 2.04;
 const TRAY_WIDTH = 2.6;
 const TRAY_DEPTH = 1.9;
 const TRAY_WALL_THICKNESS = 0.08;
-const TRAY_WALL_HEIGHT = 0.12;
+const TRAY_WALL_HEIGHT = 0.075;
 const DIE_HALF_SIZE = 0.49;
 const DIE_SEPARATION = 0.61;
 const GRAVITY = 8.5;
@@ -353,7 +353,7 @@ export function createDiceScene(
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(24, 2.6, 0.1, 30);
-  camera.position.set(0, 1.98, 3.9);
+  camera.position.set(0, 2.32, 3.9);
   camera.lookAt(0, -0.08, 0);
 
   // Broad fill keeps the die readable while the key light gives it a grounded

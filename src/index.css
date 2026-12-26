@@ -877,6 +877,16 @@ button.pig-name:hover {
   justify-content: center;
 }
 
+.pig-dice-stage[data-flickable='true'] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.pig-dice-stage[data-flickable='true']:active {
+  cursor: grabbing;
+}
+
 .pig-dice-fallback {
   position: relative;
   z-index: 1;
