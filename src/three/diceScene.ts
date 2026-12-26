@@ -136,10 +136,14 @@ const FACE_TO_QUATERNION: Record<number, THREE.Quaternion> = {
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const TABLE_WIDTH = 4.5;
-const TABLE_DEPTH = 1.56;
+const TABLE_DEPTH = 2.04;
 const TRAY_WIDTH = 2.6;
-const TRAY_DEPTH = 1.24;
+const TRAY_DEPTH = 1.9;
+const TRAY_WALL_THICKNESS = 0.08;
+const TRAY_WALL_HEIGHT = 0.12;
+const DIE_HALF_SIZE = 0.49;
 const DIE_SEPARATION = 0.61;
+const GRAVITY = 8.5;
 const SETTLE_MS = 360;
 const TABLE_TOP_Y = -0.59;
 const TABLE_RIM_Y = -0.596;
@@ -184,9 +188,11 @@ interface DieRuntime {
   angularX: number;
   angularY: number;
   angularZ: number;
-  bounceFreq: number;
   driftPhase: number;
   baseX: number;
+  velocityX: number;
+  velocityY: number;
+  velocityZ: number;
 }
 
 type PigAnimKind = 'none' | 'hop' | 'think' | 'shake' | 'celebrate';
@@ -287,6 +293,43 @@ function flatRoundedRectGeometry(
   return geometry;
 }
 
+function createFeltTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  if (context) {
+    context.fillStyle = '#f7f7f5';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    // Fine, low contrast fibers add material detail without reading as a
+    // visible pattern at the stage's small on-screen size.
+    let seed = 9137;
+    const random = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    for (let i = 0; i < 2100; i += 1) {
+      const x = random() * canvas.width;
+      const y = random() * canvas.height;
+      const length = 1 + random() * 3;
+      const shade = random() > 0.5 ? 80 : 255;
+      context.strokeStyle = `rgba(${shade}, ${shade}, ${shade}, ${0.025 + random() * 0.055})`;
+      context.lineWidth = 0.45;
+      context.beginPath();
+      context.moveTo(x, y);
+      context.lineTo(x + length, y + (random() - 0.5) * 0.7);
+      context.stroke();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(2, 1.2);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 2;
+  return texture;
+}
+
 export function createDiceScene(
   canvas: HTMLCanvasElement,
 ): DiceSceneHandle | null {
@@ -338,6 +381,7 @@ export function createDiceScene(
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
   const trackGeo = <T extends THREE.BufferGeometry>(geo: T): T => {
     geometries.push(geo);
     return geo;
@@ -345,6 +389,10 @@ export function createDiceScene(
   const trackMat = <T extends THREE.Material>(mat: T): T => {
     materials.push(mat);
     return mat;
+  };
+  const trackTexture = <T extends THREE.Texture>(texture: T): T => {
+    textures.push(texture);
+    return texture;
   };
 
   // Tabletop backdrop: a wider rounded plate under the dice tray so the
@@ -380,15 +428,51 @@ export function createDiceScene(
   const plateGeo = trackGeo(
     flatRoundedRectGeometry(TRAY_WIDTH - 0.07, TRAY_DEPTH - 0.07, 0.17),
   );
-  const plateMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.traySurface, roughness: 0.8 }));
+  const felt = trackTexture(createFeltTexture());
+  const plateMat = trackMat(new THREE.MeshStandardMaterial({
+    color: theme.traySurface,
+    map: felt,
+    roughness: 0.96,
+    metalness: 0,
+  }));
   const plate = new THREE.Mesh(plateGeo, plateMat);
   plate.receiveShadow = true;
   plate.position.y = TRAY_PLATE_Y;
   trayGroup.add(plate);
+
+  const wallMat = trackMat(new THREE.MeshStandardMaterial({
+    color: theme.trayRim,
+    roughness: 0.72,
+    metalness: 0,
+  }));
+  const wallY = TRAY_PLATE_Y + TRAY_WALL_HEIGHT / 2;
+  const longWallGeo = trackGeo(new THREE.BoxGeometry(
+    TRAY_WIDTH,
+    TRAY_WALL_HEIGHT,
+    TRAY_WALL_THICKNESS,
+  ));
+  const shortWallGeo = trackGeo(new THREE.BoxGeometry(
+    TRAY_WALL_THICKNESS,
+    TRAY_WALL_HEIGHT,
+    TRAY_DEPTH,
+  ));
+  for (const side of [-1, 1]) {
+    const longWall = new THREE.Mesh(longWallGeo, wallMat);
+    longWall.position.set(0, wallY, side * (TRAY_DEPTH / 2 - TRAY_WALL_THICKNESS / 2));
+    longWall.castShadow = true;
+    longWall.receiveShadow = true;
+    trayGroup.add(longWall);
+
+    const shortWall = new THREE.Mesh(shortWallGeo, wallMat);
+    shortWall.position.set(side * (TRAY_WIDTH / 2 - TRAY_WALL_THICKNESS / 2), wallY, 0);
+    shortWall.castShadow = true;
+    shortWall.receiveShadow = true;
+    trayGroup.add(shortWall);
+  }
   scene.add(trayGroup);
 
   // Shared geometries/materials: two low-poly rounded dice with geometric pips.
-  const dieGeo = trackGeo(new RoundedBoxGeometry(0.98, 0.98, 0.98, 3, 0.13));
+  const dieGeo = trackGeo(new RoundedBoxGeometry(0.98, 0.98, 0.98, 6, 0.11));
   const pipGeo = trackGeo(new THREE.CircleGeometry(0.078, 12));
   const onePipGeo = trackGeo(new THREE.CircleGeometry(0.1, 14));
 
@@ -396,7 +480,6 @@ export function createDiceScene(
     [11.5, 8.2, 5.7],
     [-9.6, 12.4, 7.2],
   ];
-  const bouncePresets = [11.5, 13.2];
 
   const diceRts: DieRuntime[] = [];
   for (let index = 0; index < 2; index += 1) {
@@ -470,9 +553,11 @@ export function createDiceScene(
       angularX: spinPresets[index][0],
       angularY: spinPresets[index][1],
       angularZ: spinPresets[index][2],
-      bounceFreq: bouncePresets[index],
       driftPhase: index * 1.7,
       baseX: 0,
+      velocityX: 0,
+      velocityY: 0,
+      velocityZ: 0,
     });
   }
 
@@ -613,6 +698,21 @@ export function createDiceScene(
 
   const tmpQuat = new THREE.Quaternion();
   const tmpEuler = new THREE.Euler();
+  const boundsMatrix = new THREE.Matrix4();
+  const halfExtentsA = new THREE.Vector3();
+  const halfExtentsB = new THREE.Vector3();
+
+  function getDieHalfExtents(
+    quaternion: THREE.Quaternion,
+    out: THREE.Vector3,
+  ): THREE.Vector3 {
+    const e = boundsMatrix.makeRotationFromQuaternion(quaternion).elements;
+    return out.set(
+      DIE_HALF_SIZE * (Math.abs(e[0]) + Math.abs(e[4]) + Math.abs(e[8])),
+      DIE_HALF_SIZE * (Math.abs(e[1]) + Math.abs(e[5]) + Math.abs(e[9])),
+      DIE_HALF_SIZE * (Math.abs(e[2]) + Math.abs(e[6]) + Math.abs(e[10])),
+    );
+  }
 
   let lastState: DiceSceneState | null = null;
   let prevRolling = false;
@@ -943,16 +1043,40 @@ export function createDiceScene(
           );
           tmpQuat.setFromEuler(tmpEuler);
           rt.group.quaternion.multiply(tmpQuat).normalize();
+
+          rt.velocityY -= GRAVITY * dt;
+          rt.group.position.x += rt.velocityX * dt;
+          rt.group.position.y += rt.velocityY * dt;
+          rt.group.position.z += rt.velocityZ * dt;
         }
-        const elapsed = (now - rt.tumbleStart) / 1000;
-        const bounceEnvelope = Math.exp(-elapsed * 1.25);
-        rt.group.position.y =
-          DIE_BASE_Y +
-          Math.abs(Math.sin(elapsed * rt.bounceFreq + rt.driftPhase)) *
-          0.14 *
-          bounceEnvelope;
-        rt.group.position.x =
-          rt.baseX + Math.sin(elapsed * 2.1 + rt.driftPhase) * 0.035 * bounceEnvelope;
+        const halfExtents = getDieHalfExtents(rt.group.quaternion, halfExtentsA);
+        const floorY = TRAY_PLATE_Y + halfExtents.y;
+        if (rt.group.position.y < floorY) {
+          rt.group.position.y = floorY;
+          if (rt.velocityY < 0) {
+            const impact = -rt.velocityY;
+            rt.velocityY = impact > 0.48 ? impact * 0.34 : 0;
+            rt.velocityX *= impact > 0.8 ? 0.93 : 0.84;
+            rt.velocityZ *= impact > 0.8 ? 0.93 : 0.84;
+          }
+        }
+
+        const wallLimitX = Math.max(
+          0,
+          TRAY_WIDTH / 2 - TRAY_WALL_THICKNESS - halfExtents.x,
+        );
+        const wallLimitZ = Math.max(
+          0,
+          TRAY_DEPTH / 2 - TRAY_WALL_THICKNESS - halfExtents.z,
+        );
+        if (Math.abs(rt.group.position.x) > wallLimitX) {
+          rt.group.position.x = Math.sign(rt.group.position.x) * wallLimitX;
+          rt.velocityX = -Math.sign(rt.group.position.x) * Math.abs(rt.velocityX) * 0.52;
+        }
+        if (Math.abs(rt.group.position.z) > wallLimitZ) {
+          rt.group.position.z = Math.sign(rt.group.position.z) * wallLimitZ;
+          rt.velocityZ = -Math.sign(rt.group.position.z) * Math.abs(rt.velocityZ) * 0.52;
+        }
       } else if (rt.mode === 'settle') {
         active = true;
         const t = Math.min(1, (now - rt.settleStart) / SETTLE_MS);
@@ -971,6 +1095,61 @@ export function createDiceScene(
           rt.group.quaternion.copy(rt.targetQuat);
           rt.group.position.set(rt.baseX, DIE_BASE_Y, 0);
           rt.mode = 'idle';
+        }
+      }
+    }
+
+    // An oriented-box approximation keeps two dice from passing through one
+    // another without adding a full physics engine to this small scene.
+    const first = diceRts[0];
+    const second = diceRts[1];
+    if (first.mode === 'tumble' && second.mode === 'tumble') {
+      getDieHalfExtents(first.group.quaternion, halfExtentsA);
+      getDieHalfExtents(second.group.quaternion, halfExtentsB);
+      const delta = second.group.position.clone().sub(first.group.position);
+      const overlaps = [
+        halfExtentsA.x + halfExtentsB.x - Math.abs(delta.x),
+        halfExtentsA.y + halfExtentsB.y - Math.abs(delta.y),
+        halfExtentsA.z + halfExtentsB.z - Math.abs(delta.z),
+      ];
+      if (overlaps.every(overlap => overlap > 0)) {
+        const axis = overlaps.indexOf(Math.min(...overlaps));
+        const direction = delta.getComponent(axis) >= 0 ? 1 : -1;
+        const correction = (overlaps[axis] + 0.002) / 2;
+        first.group.position.setComponent(
+          axis,
+          first.group.position.getComponent(axis) - direction * correction,
+        );
+        second.group.position.setComponent(
+          axis,
+          second.group.position.getComponent(axis) + direction * correction,
+        );
+
+        const firstVelocity = axis === 0
+          ? first.velocityX
+          : axis === 1
+            ? first.velocityY
+            : first.velocityZ;
+        const secondVelocity = axis === 0
+          ? second.velocityX
+          : axis === 1
+            ? second.velocityY
+            : second.velocityZ;
+        const relativeVelocity = (secondVelocity - firstVelocity) * direction;
+        if (relativeVelocity < 0) {
+          const impulse = -(1 + 0.42) * relativeVelocity / 2;
+          const nextFirst = firstVelocity - impulse * direction;
+          const nextSecond = secondVelocity + impulse * direction;
+          if (axis === 0) {
+            first.velocityX = nextFirst;
+            second.velocityX = nextSecond;
+          } else if (axis === 1) {
+            first.velocityY = nextFirst;
+            second.velocityY = nextSecond;
+          } else {
+            first.velocityZ = nextFirst;
+            second.velocityZ = nextSecond;
+          }
         }
       }
     }
@@ -1083,6 +1262,9 @@ export function createDiceScene(
         if (rt.mode !== 'tumble') {
           rt.mode = 'tumble';
           rt.tumbleStart = now;
+          rt.velocityX = count > 1 ? (i === 0 ? 1.45 : -1.45) : 0.65;
+          rt.velocityY = 2.35 + i * 0.12;
+          rt.velocityZ = i === 0 ? -0.78 : 0.72;
         }
         needsAnimation = true;
         continue;
@@ -1271,6 +1453,7 @@ export function createDiceScene(
       window.removeEventListener('resize', resize);
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
+      for (const texture of textures) texture.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
