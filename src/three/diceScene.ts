@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { EngineEventType, MatchPhase, Seat } from '@shared/types';
 
 export interface DiceSceneDie {
@@ -138,19 +139,26 @@ const FACE_TO_QUATERNION: Record<number, THREE.Quaternion> = {
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const TABLE_WIDTH = 4.5;
 const TABLE_DEPTH = 2.04;
+const TABLE_THICKNESS = 0.16;
 const TRAY_WIDTH = 2.6;
 const TRAY_DEPTH = 1.9;
-const TRAY_WALL_THICKNESS = 0.08;
-const TRAY_WALL_HEIGHT = 0.075;
+const TRAY_WALL_THICKNESS = 0.09;
+const TRAY_WALL_HEIGHT = 0.115;
+const TRAY_BASE_HEIGHT = 0.13;
 const DIE_HALF_SIZE = 0.49;
 const DIE_SEPARATION = 0.61;
 const GRAVITY = 8.5;
 const SETTLE_MS = 360;
 const TABLE_TOP_Y = -0.59;
-const TABLE_RIM_Y = -0.596;
-const TRAY_RIM_Y = -0.562;
 const TRAY_PLATE_Y = -0.55;
 const DIE_BASE_Y = TRAY_PLATE_Y + 0.49;
+
+// Resting camera pose. The pointer nudges the camera around this point for a
+// lightweight parallax effect without ever losing sight of the result.
+const CAMERA_BASE = new THREE.Vector3(0, 2.5, 4.35);
+const CAMERA_TARGET = new THREE.Vector3(0, -0.08, 0);
+const CAMERA_PARALLAX_X = 0.38;
+const CAMERA_PARALLAX_Y = 0.2;
 const PIG_X = 1.86;
 const PIG_Z = -0.18;
 const COIN_X = 1.84;
@@ -174,7 +182,9 @@ interface ThemeColors {
 
 interface DieRuntime {
   group: THREE.Group;
-  bodyMat: THREE.MeshStandardMaterial;
+  shadow: THREE.Mesh;
+  shadowMat: THREE.MeshBasicMaterial;
+  bodyMat: THREE.MeshPhysicalMaterial;
   pipMat: THREE.MeshStandardMaterial;
   oneMat: THREE.MeshStandardMaterial;
   pipRimMat: THREE.MeshStandardMaterial;
@@ -296,7 +306,7 @@ function flatRoundedRectGeometry(
   return geometry;
 }
 
-function createFeltTexture(): THREE.CanvasTexture {
+function createFeltTexture(repeatX = 2, repeatY = 1.2): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
@@ -327,9 +337,55 @@ function createFeltTexture(): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(2, 1.2);
+  texture.repeat.set(repeatX, repeatY);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 2;
+  return texture;
+}
+
+/** Soft, elliptical drop shadow painted beneath the tabletop slab. */
+function createDropShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  if (context) {
+    context.clearRect(0, 0, 256, 256);
+    context.save();
+    context.translate(128, 128);
+    context.scale(1, 0.55);
+    const gradient = context.createRadialGradient(0, 0, 22, 0, 0, 124);
+    gradient.addColorStop(0, 'rgba(0, 0, 0, 0.78)');
+    gradient.addColorStop(0.55, 'rgba(0, 0, 0, 0.5)');
+    gradient.addColorStop(0.82, 'rgba(0, 0, 0, 0.16)');
+    gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    context.fillStyle = gradient;
+    context.beginPath();
+    context.arc(0, 0, 124, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** Soft contact shadow that keeps the dice grounded while they hop. */
+function createDieShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const context = canvas.getContext('2d');
+  if (context) {
+    const gradient = context.createRadialGradient(32, 32, 3, 32, 32, 31);
+    gradient.addColorStop(0, 'rgba(0, 0, 0, 0.9)');
+    gradient.addColorStop(0.5, 'rgba(0, 0, 0, 0.55)');
+    gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 64, 64);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 
@@ -350,35 +406,52 @@ export function createDiceScene(
 
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NoToneMapping;
+  // Neutral tone mapping keeps the theme colors faithful while giving glossy
+  // highlights somewhere to roll off instead of clipping to flat white.
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.VSMShadowMap;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 2.6, 0.1, 30);
-  camera.position.set(0, 2.7, 4.4);
-  camera.lookAt(0, -0.08, 0);
+  camera.position.copy(CAMERA_BASE);
+  camera.lookAt(CAMERA_TARGET);
 
-  // Broad fill keeps the die readable while the key light gives it a grounded
-  // contact shadow on the tray.
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x8b8b95, 1.5);
+  // A compact studio environment gives the rounded plastic dice, pips and
+  // tray walls subtle reflections as the camera or dice move.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const environmentScene = new RoomEnvironment();
+  const environmentTexture = pmrem.fromScene(environmentScene, 0.04).texture;
+  environmentScene.dispose();
+  pmrem.dispose();
+  scene.environment = environmentTexture;
+  scene.environmentIntensity = 0.62;
+
+  // Warm key, cool fill and a back rim light separate the pieces from the
+  // tabletop and sculpt the rounded edges of the dice.
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x7d7d89, 0.7);
   scene.add(hemi);
-  const key = new THREE.DirectionalLight(0xffffff, 2.35);
-  key.position.set(2.6, 4.6, 4);
+  const key = new THREE.DirectionalLight(0xfff6ea, 2.15);
+  key.position.set(2.7, 4.8, 3.9);
   key.castShadow = true;
-  key.shadow.mapSize.set(512, 512);
-  key.shadow.camera.left = -3.2;
-  key.shadow.camera.right = 3.2;
-  key.shadow.camera.top = 2.4;
-  key.shadow.camera.bottom = -2.4;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.left = -3.4;
+  key.shadow.camera.right = 3.4;
+  key.shadow.camera.top = 2.6;
+  key.shadow.camera.bottom = -2.6;
   key.shadow.camera.near = 0.1;
-  key.shadow.camera.far = 12;
-  key.shadow.bias = -0.00035;
+  key.shadow.camera.far = 13;
+  key.shadow.bias = -0.0003;
+  key.shadow.normalBias = 0.015;
   key.shadow.radius = 5;
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.7);
-  fill.position.set(-3, 1.4, 2.4);
+  const fill = new THREE.DirectionalLight(0xe8f0ff, 0.55);
+  fill.position.set(-3.2, 1.8, 2.4);
   scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffffff, 0.85);
+  rim.position.set(-1.4, 2.6, -4.2);
+  scene.add(rim);
 
   let theme = readTheme();
 
@@ -397,45 +470,109 @@ export function createDiceScene(
     textures.push(texture);
     return texture;
   };
+  textures.push(environmentTexture);
 
-  // A wide tabletop plate keeps the tray grounded within the stage.
-  const tableRimGeo = trackGeo(
-    flatRoundedRectGeometry(TABLE_WIDTH + 0.08, TABLE_DEPTH + 0.08, 0.32),
+  // A soft ambient shadow grounds the tabletop against the board behind it.
+  const dropShadowTexture = trackTexture(createDropShadowTexture());
+  const dropShadowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: dropShadowTexture,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+      toneMapped: false,
+    }),
   );
-  const tableRimMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.tableRim, roughness: 0.82 }));
-  const tableRim = new THREE.Mesh(tableRimGeo, tableRimMat);
-  tableRim.receiveShadow = true;
-  tableRim.position.y = TABLE_RIM_Y;
-  scene.add(tableRim);
+  const dropShadow = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(TABLE_WIDTH + 1.35, TABLE_DEPTH + 1.05)),
+    dropShadowMat,
+  );
+  dropShadow.rotation.x = -Math.PI / 2;
+  dropShadow.position.y = TABLE_TOP_Y - TABLE_THICKNESS - 0.02;
+  dropShadow.renderOrder = -2;
+  scene.add(dropShadow);
+
+  // Table: a thick rounded slab with a finer felt inlay. The lit edge and
+  // visible thickness give the stage depth instead of reading as a flat decal.
+  const tableSlabMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: theme.tableRim,
+      roughness: 0.62,
+      metalness: 0.02,
+      envMapIntensity: 0.55,
+    }),
+  );
+  const tableSlab = new THREE.Mesh(
+    trackGeo(
+      new RoundedBoxGeometry(
+        TABLE_WIDTH + 0.1,
+        TABLE_THICKNESS,
+        TABLE_DEPTH + 0.1,
+        5,
+        0.075,
+      ),
+    ),
+    tableSlabMat,
+  );
+  tableSlab.position.y = TABLE_TOP_Y - TABLE_THICKNESS / 2;
+  tableSlab.castShadow = true;
+  tableSlab.receiveShadow = true;
+  scene.add(tableSlab);
 
   const tableGeo = trackGeo(
-    flatRoundedRectGeometry(TABLE_WIDTH, TABLE_DEPTH, 0.28),
+    flatRoundedRectGeometry(TABLE_WIDTH, TABLE_DEPTH, 0.26),
   );
-  const tableMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.tableSurface, roughness: 0.86 }));
+  const tableFelt = trackTexture(createFeltTexture(3.2, 1.5));
+  const tableMat = trackMat(new THREE.MeshStandardMaterial({
+    color: theme.tableSurface,
+    map: tableFelt,
+    roughness: 0.93,
+    metalness: 0,
+    envMapIntensity: 0.35,
+  }));
   const table = new THREE.Mesh(tableGeo, tableMat);
   table.receiveShadow = true;
-  table.position.y = TABLE_TOP_Y;
+  table.position.y = TABLE_TOP_Y + 0.002;
   scene.add(table);
 
-  // Dice tray: a thin rounded rim with a lighter inset plate, grouped so the
-  // whole tray can react to rolls and impacts.
+  // Dice tray: a beveled outer base, an inset felt bed and four rounded walls.
+  // Grouped so the whole tray can react to rolls and impacts.
   const trayGroup = new THREE.Group();
-  const rimGeo = trackGeo(flatRoundedRectGeometry(TRAY_WIDTH, TRAY_DEPTH, 0.2));
-  const rimMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.trayRim, roughness: 0.7 }));
-  const rim = new THREE.Mesh(rimGeo, rimMat);
-  rim.receiveShadow = true;
-  rim.position.y = TRAY_RIM_Y;
-  trayGroup.add(rim);
+  const trayBaseMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: theme.trayRim,
+      roughness: 0.52,
+      metalness: 0.03,
+      envMapIntensity: 0.65,
+    }),
+  );
+  const trayBase = new THREE.Mesh(
+    trackGeo(
+      new RoundedBoxGeometry(
+        TRAY_WIDTH + 0.06,
+        TRAY_BASE_HEIGHT,
+        TRAY_DEPTH + 0.06,
+        4,
+        0.055,
+      ),
+    ),
+    trayBaseMat,
+  );
+  trayBase.position.y = TRAY_PLATE_Y - 0.001 - TRAY_BASE_HEIGHT / 2;
+  trayBase.castShadow = true;
+  trayBase.receiveShadow = true;
+  trayGroup.add(trayBase);
 
   const plateGeo = trackGeo(
-    flatRoundedRectGeometry(TRAY_WIDTH - 0.07, TRAY_DEPTH - 0.07, 0.17),
+    flatRoundedRectGeometry(TRAY_WIDTH - 0.12, TRAY_DEPTH - 0.12, 0.15),
   );
-  const felt = trackTexture(createFeltTexture());
+  const felt = trackTexture(createFeltTexture(2, 1.4));
   const plateMat = trackMat(new THREE.MeshStandardMaterial({
     color: theme.traySurface,
     map: felt,
-    roughness: 0.96,
+    roughness: 0.95,
     metalness: 0,
+    envMapIntensity: 0.3,
   }));
   const plate = new THREE.Mesh(plateGeo, plateMat);
   plate.receiveShadow = true;
@@ -444,23 +581,24 @@ export function createDiceScene(
 
   const wallMat = trackMat(new THREE.MeshStandardMaterial({
     color: theme.trayRim,
-    roughness: 0.72,
-    metalness: 0,
+    roughness: 0.5,
+    metalness: 0.04,
+    envMapIntensity: 0.75,
   }));
-  const wallY = TRAY_PLATE_Y + TRAY_WALL_HEIGHT / 2;
-  const wallRadius = Math.min(0.025, TRAY_WALL_HEIGHT * 0.38);
+  const wallY = TRAY_PLATE_Y - 0.001 + TRAY_WALL_HEIGHT / 2;
+  const wallRadius = Math.min(0.032, TRAY_WALL_HEIGHT * 0.32);
   const longWallGeo = trackGeo(new RoundedBoxGeometry(
     TRAY_WIDTH,
     TRAY_WALL_HEIGHT,
     TRAY_WALL_THICKNESS,
-    3,
+    4,
     wallRadius,
   ));
   const shortWallGeo = trackGeo(new RoundedBoxGeometry(
     TRAY_WALL_THICKNESS,
     TRAY_WALL_HEIGHT,
-    TRAY_DEPTH,
-    3,
+    TRAY_DEPTH - TRAY_WALL_THICKNESS * 2 + 0.01,
+    4,
     wallRadius,
   ));
   for (const side of [-1, 1]) {
