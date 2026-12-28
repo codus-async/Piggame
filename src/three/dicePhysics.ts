@@ -1,4 +1,9 @@
 import * as CANNON from 'cannon-es';
+import {
+  ROLL_ANIMATION_MS,
+  ROLL_SETTLE_MS,
+  type DiceRollDirection,
+} from '../lib/diceRoll';
 
 export interface SimQuat {
   x: number;
@@ -23,13 +28,6 @@ export interface SimImpact {
 
 export type SimPhase = 'idle' | 'tumbling' | 'settling';
 
-export interface DiceRollDirection {
-  /** Screen-space horizontal flick direction (right is positive). */
-  x: number;
-  /** Screen-space vertical flick direction (down is positive). */
-  y: number;
-}
-
 export interface DicePhysicsLayout {
   floorY: number;
   innerHalfX: number;
@@ -52,9 +50,9 @@ export interface LaunchOptions {
 }
 
 /** How long physics tumbles before the result is allowed to pull the dice in. */
-export const MIN_TUMBLE_MS = 430;
+export const MIN_TUMBLE_MS = ROLL_ANIMATION_MS;
 /** Guided landing duration once the authoritative face is known. */
-export const SETTLE_MS = 230;
+export const SETTLE_MS = ROLL_SETTLE_MS;
 
 const DEFAULT_LAYOUT: DicePhysicsLayout = {
   floorY: -0.55,
@@ -362,7 +360,11 @@ export class DiceRollSim {
     const launchSpeed = (3.7 + power * 1.25) * (0.9 + this.random() * 0.2);
     const launchLift = (1.16 + power * 0.3) * (0.88 + this.random() * 0.24);
     const spinScale = (10 + power * 4.5) * (0.86 + this.random() * 0.28);
-    const half = this.layout.dieHalf;
+    // Fan the two dice toward one another so their paths cross and collide,
+    // no matter which way the tray was flicked. A die that starts on the left
+    // is sent slightly right for a forward flick (and vice versa), which keeps
+    // the two-dice roll lively without making the launch direction ambiguous.
+    const splaySign = Math.cos(baseAngle) >= 0 ? 1 : -1;
 
     for (let i = 0; i < 2; i += 1) {
       const pose = this.poses[i];
@@ -381,10 +383,12 @@ export class DiceRollSim {
       const pose = this.poses[i];
       const startQuat = options.startQuats[i];
       // A small yaw keeps the resting face down while varying the launch.
+      // Rotating about X here would tilt the cube into the felt and make the
+      // solver pop it upward on the first step, so keep the tweak around Y.
       const yaw = (this.random() - 0.5) * 0.2;
       const yawQuat = new CANNON.Quaternion(
-        Math.sin(yaw / 2),
         0,
+        Math.sin(yaw / 2),
         0,
         Math.cos(yaw / 2),
       );
@@ -416,7 +420,8 @@ export class DiceRollSim {
       pose.quaternion.z = body.quaternion.z;
       pose.quaternion.w = body.quaternion.w;
 
-      const splay = count > 1 ? (i === 0 ? -SPREAD_ANGLE : SPREAD_ANGLE) : 0;
+      const splay =
+        count > 1 ? (i === 0 ? 1 : -1) * SPREAD_ANGLE * splaySign : 0;
       const angle =
         baseAngle + splay + (this.random() - 0.5) * DIRECTION_JITTER;
       const speed = launchSpeed * (0.94 + this.random() * 0.12);
@@ -434,7 +439,6 @@ export class DiceRollSim {
         signY * spinScale * (0.2 + this.random() * 0.5),
         signZ * spinScale * (0.55 + this.random() * 0.55),
       );
-      void half;
     }
   }
 
@@ -654,9 +658,14 @@ export class DiceRollSim {
       const targetX = this.baseXs[i];
       pose.position.x = from.position.x + (targetX - from.position.x) * eased;
       pose.position.z = from.position.z * (1 - eased);
-      pose.position.y =
-        from.position.y + (this.restY - from.position.y) * eased + hop;
       slerpQuat(from.quaternion, target, eased, pose.quaternion);
+      // A rotating cube's corners reach further down than its faces, so ride
+      // the guided landing over the felt instead of letting corners clip it.
+      const halfHeight = this.layout.dieHalf * verticalExtentFactor(pose.quaternion);
+      pose.position.y = Math.max(
+        from.position.y + (this.restY - from.position.y) * eased + hop,
+        this.layout.floorY + halfHeight,
+      );
     }
 
     if (t >= 1) {
@@ -682,6 +691,15 @@ export class DiceRollSim {
 interface CollisionEvent {
   body?: CANNON.Body | null;
   contact?: CANNON.ContactEquation | null;
+}
+
+/** Vertical support width of a unit cube at the given orientation, in [1, √3]. */
+function verticalExtentFactor(q: SimQuat): number {
+  const { x, y, z, w } = q;
+  const xy = 2 * (x * y + w * z);
+  const yy = 1 - 2 * (x * x + z * z);
+  const zy = 2 * (y * z - w * x);
+  return Math.abs(xy) + Math.abs(yy) + Math.abs(zy);
 }
 
 function slerpQuat(a: SimQuat, b: SimQuat, t: number, out: SimQuat): void {

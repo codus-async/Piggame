@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Dices, PiggyBank, Timer, Undo2 } from 'lucide-react';
 import type { EngineEventType, MatchPhase, Seat } from '@shared/types';
+import type { DiceRollDirection } from '@/lib/diceRoll';
 import { Button } from '@/components/ui/button';
 import { Die, type DieAnimation } from './Die';
 import { Dice3DStage, type Dice3DPlayer } from './Dice3DStage';
@@ -60,6 +61,7 @@ export function CenterControls({
   onUndo,
 }: CenterControlsProps) {
   const [rollStrength, setRollStrength] = useState(0.9);
+  const [rollDirection, setRollDirection] = useState<DiceRollDirection>({ x: 0, y: 0 });
   const flickStart = useRef<{
     pointerId: number;
     x: number;
@@ -86,18 +88,23 @@ export function CenterControls({
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
     const elapsed = performance.now() - start.time;
-    const distance = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+    const distance = Math.hypot(dx, dy);
     if (canRoll && !rolling && elapsed <= 500 && distance >= 30 && distance / elapsed >= 0.16) {
       const speed = distance / Math.max(1, elapsed);
       const flickPower = Math.max(0, Math.min(1, (speed - 0.16) / 0.95));
       setRollStrength(0.75 + flickPower * 0.8);
+      setRollDirection({ x: dx / distance, y: dy / distance });
       onRoll();
     }
   }
 
   function rollFromButton(): void {
+    // Zero direction asks the physics launch to pick a random throw angle.
     setRollStrength(0.9);
+    setRollDirection({ x: 0, y: 0 });
     onRoll();
   }
 
@@ -155,6 +162,7 @@ export function CenterControls({
           dice={dice}
           rolling={rolling}
           rollStrength={rollStrength}
+          rollDirection={rollDirection}
           players={players}
           targetScore={targetScore}
           activeSeat={activeSeat}

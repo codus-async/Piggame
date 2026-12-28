@@ -4,11 +4,11 @@ import type { AiDifficulty, GameConfig, Seat } from '@shared/types';
 import { chooseAiAction } from '../lib/ai';
 import { setSfxMuted, sfx } from '../lib/audio';
 import { prefersReducedMotion, stopConfetti } from '../lib/confetti';
+import { ROLL_ANIMATION_MS } from '../lib/diceRoll';
 import { emitGameEventFeedback } from '../lib/feedback';
 import { localGameReducer } from '../lib/localGame';
 import { loadLocalState, saveLocalState } from '../lib/storage';
 
-const ROLL_ANIMATION_MS = 250;
 const AI_THINK_MS = 650;
 
 export interface UsePigGameOptions {

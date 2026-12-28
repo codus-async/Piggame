@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { EngineEventType, MatchPhase, Seat } from '@shared/types';
+import type { DiceRollDirection } from '../lib/diceRoll';
+import { DiceRollSim, type SimImpact, type SimQuat } from './dicePhysics';
 
 export interface DiceSceneDie {
   value: number | null;
@@ -18,6 +20,7 @@ export interface DiceSceneState {
   dice: DiceSceneDie[];
   rolling: boolean;
   rollStrength: number;
+  rollDirection: DiceRollDirection;
   players: [DiceScenePlayer, DiceScenePlayer];
   targetScore: number;
   activeSeat: Seat;
@@ -147,8 +150,6 @@ const TRAY_WALL_HEIGHT = 0.115;
 const TRAY_BASE_HEIGHT = 0.13;
 const DIE_HALF_SIZE = 0.49;
 const DIE_SEPARATION = 0.61;
-const GRAVITY = 8.5;
-const SETTLE_MS = 360;
 const TABLE_TOP_Y = -0.59;
 const TRAY_PLATE_Y = -0.55;
 const DIE_BASE_Y = TRAY_PLATE_Y + 0.49;
@@ -189,23 +190,8 @@ interface DieRuntime {
   oneMat: THREE.MeshStandardMaterial;
   pipRimMat: THREE.MeshStandardMaterial;
   oneRimMat: THREE.MeshStandardMaterial;
-  mode: 'idle' | 'tumble' | 'settle';
-  initialised: boolean;
-  targetValue: number;
+  /** Last authoritative face orientation, used to start the next roll flat. */
   targetQuat: THREE.Quaternion;
-  settleFrom: THREE.Quaternion;
-  settleFromY: number;
-  settleFromX: number;
-  settleFromZ: number;
-  settleStart: number;
-  tumbleStart: number;
-  angularX: number;
-  angularY: number;
-  angularZ: number;
-  baseX: number;
-  velocityX: number;
-  velocityY: number;
-  velocityZ: number;
 }
 
 type PigAnimKind = 'none' | 'hop' | 'think' | 'shake' | 'celebrate';
@@ -634,11 +620,6 @@ export function createDiceScene(
   dieShadowGeo.rotateX(-Math.PI / 2);
   const dieShadowTexture = trackTexture(createDieShadowTexture());
 
-  const spinPresets: Array<[number, number, number]> = [
-    [11.5, 8.2, 5.7],
-    [-9.6, 12.4, 7.2],
-  ];
-
   const diceRts: DieRuntime[] = [];
   for (let index = 0; index < 2; index += 1) {
     const group = new THREE.Group();
@@ -747,25 +728,22 @@ export function createDiceScene(
       oneMat,
       pipRimMat,
       oneRimMat,
-      mode: 'idle',
-      initialised: false,
-      targetValue: 5,
       targetQuat: FACE_TO_QUATERNION[5].clone(),
-      settleFrom: new THREE.Quaternion(),
-      settleFromY: 0,
-      settleFromX: 0,
-      settleFromZ: 0,
-      settleStart: 0,
-      tumbleStart: 0,
-      angularX: spinPresets[index][0],
-      angularY: spinPresets[index][1],
-      angularZ: spinPresets[index][2],
-      baseX: 0,
-      velocityX: 0,
-      velocityY: 0,
-      velocityZ: 0,
     });
   }
+
+  // Cannon drives the tumble, wall hits, die-on-die collisions and bounces.
+  // The guide only takes over for the final short landing so the engine's
+  // authoritative face is always shown.
+  const sim = new DiceRollSim({
+    layout: {
+      floorY: TRAY_PLATE_Y,
+      innerHalfX: TRAY_WIDTH / 2 - TRAY_WALL_THICKNESS,
+      innerHalfZ: TRAY_DEPTH / 2 - TRAY_WALL_THICKNESS,
+      dieHalf: DIE_HALF_SIZE,
+      baseSeparation: DIE_SEPARATION,
+    },
+  });
 
   // Shared piggy-bank and coin geometry. Each player gets a piggy bank that
   // reacts to turns, rolls, holds, busts and wins; coin stacks show banked
@@ -902,11 +880,8 @@ export function createDiceScene(
     });
   }
 
-  const tmpQuat = new THREE.Quaternion();
-  const tmpEuler = new THREE.Euler();
   const boundsMatrix = new THREE.Matrix4();
   const halfExtentsA = new THREE.Vector3();
-  const halfExtentsB = new THREE.Vector3();
 
   function getDieHalfExtents(
     quaternion: THREE.Quaternion,
@@ -920,6 +895,49 @@ export function createDiceScene(
     );
   }
 
+  const toSimQuat = (q: THREE.Quaternion): SimQuat => ({
+    x: q.x,
+    y: q.y,
+    z: q.z,
+    w: q.w,
+  });
+
+  function diceTargetValue(view: DiceSceneDie | undefined): number | null {
+    const raw = view?.value;
+    return typeof raw === 'number' && raw >= 1 && raw <= 6 ? Math.trunc(raw) : null;
+  }
+
+  function targetQuatsForState(
+    state: DiceSceneState,
+    count: number,
+  ): [SimQuat, SimQuat] {
+    const result: SimQuat[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      const value = (i < count ? diceTargetValue(state.dice[i]) : null) ?? 5;
+      result.push(toSimQuat(FACE_TO_QUATERNION[value]));
+    }
+    return [result[0], result[1]];
+  }
+
+  function baseXForIndex(count: number, index: number): number {
+    return count > 1 ? (index === 0 ? -DIE_SEPARATION : DIE_SEPARATION) : 0;
+  }
+
+  function applySimPose(rt: DieRuntime, index: number): void {
+    const pose = sim.poses[index];
+    rt.group.position.set(pose.position.x, pose.position.y, pose.position.z);
+    rt.group.quaternion.set(
+      pose.quaternion.x,
+      pose.quaternion.y,
+      pose.quaternion.z,
+      pose.quaternion.w,
+    );
+    // Keep soft Cannon contacts from visibly sinking a corner into the felt.
+    getDieHalfExtents(rt.group.quaternion, halfExtentsA);
+    rt.group.position.y = Math.max(rt.group.position.y, TRAY_PLATE_Y + halfExtentsA.y);
+    applyDieShadow(rt);
+  }
+
   let lastState: DiceSceneState | null = null;
   let prevRolling = false;
   let prevActiveSeat: Seat | null = null;
@@ -927,11 +945,18 @@ export function createDiceScene(
   let prevEventSeq = -1;
   let prevScores: [number, number] = [0, 0];
   let prevCurrents: [number, number] = [0, 0];
+  let lastTargetValues: [number | null, number | null] = [null, null];
+  let lastTargetCount = 0;
   let initialized = false;
 
   let trayKickStart = -1;
   let trayKickDuration = 420;
   let trayKickStrength = 0;
+  let cameraKickStart = -1;
+  let cameraKickDuration = 240;
+  let cameraKickStrength = 0;
+  let cameraKickX = 0;
+  const cameraKickOffset = { x: 0, y: 0 };
   let running = false;
   let disposed = false;
   let rafId = 0;
@@ -951,8 +976,8 @@ export function createDiceScene(
 
   function applyCamera(): void {
     camera.position.set(
-      CAMERA_BASE.x + parallaxCurrent.x * CAMERA_PARALLAX_X,
-      CAMERA_BASE.y - parallaxCurrent.y * CAMERA_PARALLAX_Y,
+      CAMERA_BASE.x + parallaxCurrent.x * CAMERA_PARALLAX_X + cameraKickOffset.x,
+      CAMERA_BASE.y - parallaxCurrent.y * CAMERA_PARALLAX_Y + cameraKickOffset.y,
       CAMERA_BASE.z,
     );
     camera.lookAt(
@@ -960,6 +985,53 @@ export function createDiceScene(
       CAMERA_TARGET.y - parallaxCurrent.y * 0.05,
       CAMERA_TARGET.z,
     );
+  }
+
+  function triggerCameraKick(now: number, strength: number, x = 0): void {
+    cameraKickStart = now;
+    cameraKickStrength = Math.max(0.08, Math.min(1.25, strength));
+    cameraKickX = Math.max(-1, Math.min(1, x));
+  }
+
+  /** Advance the short damped camera recoil; returns true while it is active. */
+  function updateCameraKick(now: number): boolean {
+    if (cameraKickStart < 0) return false;
+    const t = (now - cameraKickStart) / cameraKickDuration;
+    if (t >= 1) {
+      cameraKickStart = -1;
+      cameraKickStrength = 0;
+      cameraKickX = 0;
+      cameraKickOffset.x = 0;
+      cameraKickOffset.y = 0;
+      applyCamera();
+      return true;
+    }
+    const clamped = Math.max(0, t);
+    const decay = Math.pow(1 - clamped, 2);
+    const wobble = Math.sin(clamped * Math.PI * 3) * decay;
+    cameraKickOffset.x = cameraKickX * 0.03 * cameraKickStrength * wobble;
+    cameraKickOffset.y =
+      -0.042 *
+      cameraKickStrength *
+      decay *
+      (0.55 + 0.45 * Math.cos(clamped * Math.PI * 2));
+    applyCamera();
+    return true;
+  }
+
+  function handleSimImpacts(now: number): void {
+    const impacts = sim.drainImpacts();
+    if (impacts.length === 0) return;
+    let strongest = impacts[0];
+    for (const impact of impacts) {
+      if (impact.strength > strongest.strength) strongest = impact;
+    }
+    if (strongest.strength < 0.14) return;
+    const factor =
+      strongest.kind === 'die' ? 1.15 : strongest.kind === 'wall' ? 0.9 : 0.58;
+    const kick = Math.min(1.2, 0.2 + strongest.strength * factor);
+    triggerTrayKick(now, kick, 190 + strongest.strength * 90);
+    triggerCameraKick(now, kick, strongest.x / 1.21);
   }
 
   function applyDieColors(
@@ -1285,143 +1357,18 @@ export function createDiceScene(
       applyCamera();
     }
 
-    // Dice tumble and settle.
-    for (let i = 0; i < diceRts.length; i += 1) {
-      const rt = diceRts[i];
-      if (!rt.group.visible) continue;
+    if (updateCameraKick(now)) active = true;
 
-      if (rt.mode === 'tumble') {
-        active = true;
-        if (dt > 0) {
-          // Angular inertia fades over the roll instead of spinning at one
-          // constant speed until the result suddenly arrives.
-          const elapsed = (now - rt.tumbleStart) / 1000;
-          const strength = Math.max(0.65, Math.min(1.55, lastState?.rollStrength ?? 0.9));
-          const inertia = Math.exp(-elapsed * 0.62) * (0.82 + strength * 0.28);
-          tmpEuler.set(
-            rt.angularX * inertia * dt,
-            rt.angularY * inertia * dt,
-            rt.angularZ * inertia * dt,
-          );
-          tmpQuat.setFromEuler(tmpEuler);
-          rt.group.quaternion.multiply(tmpQuat).normalize();
-
-          rt.velocityY -= GRAVITY * dt;
-          rt.group.position.x += rt.velocityX * dt;
-          rt.group.position.y += rt.velocityY * dt;
-          rt.group.position.z += rt.velocityZ * dt;
-        }
-        const halfExtents = getDieHalfExtents(rt.group.quaternion, halfExtentsA);
-        const floorY = TRAY_PLATE_Y + halfExtents.y;
-        if (rt.group.position.y < floorY) {
-          rt.group.position.y = floorY;
-          if (rt.velocityY < 0) {
-            const impact = -rt.velocityY;
-            rt.velocityY = impact > 0.48 ? impact * 0.34 : 0;
-            rt.velocityX *= impact > 0.8 ? 0.93 : 0.84;
-            rt.velocityZ *= impact > 0.8 ? 0.93 : 0.84;
-          }
-        }
-
-        const wallLimitX = Math.max(
-          0,
-          TRAY_WIDTH / 2 - TRAY_WALL_THICKNESS - halfExtents.x,
-        );
-        const wallLimitZ = Math.max(
-          0,
-          TRAY_DEPTH / 2 - TRAY_WALL_THICKNESS - halfExtents.z,
-        );
-        if (Math.abs(rt.group.position.x) > wallLimitX) {
-          rt.group.position.x = Math.sign(rt.group.position.x) * wallLimitX;
-          rt.velocityX = -Math.sign(rt.group.position.x) * Math.abs(rt.velocityX) * 0.52;
-        }
-        if (Math.abs(rt.group.position.z) > wallLimitZ) {
-          rt.group.position.z = Math.sign(rt.group.position.z) * wallLimitZ;
-          rt.velocityZ = -Math.sign(rt.group.position.z) * Math.abs(rt.velocityZ) * 0.52;
-        }
-      } else if (rt.mode === 'settle') {
-        active = true;
-        const t = Math.min(1, (now - rt.settleStart) / SETTLE_MS);
-        const eased = 1 - Math.pow(1 - t, 3);
-        rt.group.quaternion.slerpQuaternions(
-          rt.settleFrom,
-          rt.targetQuat,
-          eased,
-        );
-        const startY = Math.max(DIE_BASE_Y, rt.settleFromY);
-        rt.group.position.y =
-          startY + (DIE_BASE_Y - startY) * eased + Math.sin(Math.PI * eased) * 0.045;
-        rt.group.position.x =
-          rt.settleFromX + (rt.baseX - rt.settleFromX) * eased;
-        rt.group.position.z = rt.settleFromZ * (1 - eased);
-        const settlingExtents = getDieHalfExtents(rt.group.quaternion, halfExtentsA);
-        rt.group.position.y = Math.max(
-          rt.group.position.y,
-          TRAY_PLATE_Y + settlingExtents.y,
-        );
-        if (t >= 1) {
-          rt.group.quaternion.copy(rt.targetQuat);
-          rt.group.position.set(rt.baseX, DIE_BASE_Y, 0);
-          rt.mode = 'idle';
-        }
+    // Real rigid-body tumble, wall/die collisions and guided landing.
+    if (sim.phase !== 'idle') {
+      sim.step(dt);
+      for (let i = 0; i < diceRts.length; i += 1) {
+        const rt = diceRts[i];
+        if (!rt.group.visible || i >= sim.activeCount) continue;
+        applySimPose(rt, i);
       }
-
-      applyDieShadow(rt);
-    }
-
-    // An oriented-box approximation keeps two dice from passing through one
-    // another without adding a full physics engine to this small scene.
-    const first = diceRts[0];
-    const second = diceRts[1];
-    if (first.mode === 'tumble' && second.mode === 'tumble') {
-      getDieHalfExtents(first.group.quaternion, halfExtentsA);
-      getDieHalfExtents(second.group.quaternion, halfExtentsB);
-      const delta = second.group.position.clone().sub(first.group.position);
-      const overlaps = [
-        halfExtentsA.x + halfExtentsB.x - Math.abs(delta.x),
-        halfExtentsA.y + halfExtentsB.y - Math.abs(delta.y),
-        halfExtentsA.z + halfExtentsB.z - Math.abs(delta.z),
-      ];
-      if (overlaps.every(overlap => overlap > 0)) {
-        const axis = overlaps.indexOf(Math.min(...overlaps));
-        const direction = delta.getComponent(axis) >= 0 ? 1 : -1;
-        const correction = (overlaps[axis] + 0.002) / 2;
-        first.group.position.setComponent(
-          axis,
-          first.group.position.getComponent(axis) - direction * correction,
-        );
-        second.group.position.setComponent(
-          axis,
-          second.group.position.getComponent(axis) + direction * correction,
-        );
-
-        const firstVelocity = axis === 0
-          ? first.velocityX
-          : axis === 1
-            ? first.velocityY
-            : first.velocityZ;
-        const secondVelocity = axis === 0
-          ? second.velocityX
-          : axis === 1
-            ? second.velocityY
-            : second.velocityZ;
-        const relativeVelocity = (secondVelocity - firstVelocity) * direction;
-        if (relativeVelocity < 0) {
-          const impulse = -(1 + 0.42) * relativeVelocity / 2;
-          const nextFirst = firstVelocity - impulse * direction;
-          const nextSecond = secondVelocity + impulse * direction;
-          if (axis === 0) {
-            first.velocityX = nextFirst;
-            second.velocityX = nextSecond;
-          } else if (axis === 1) {
-            first.velocityY = nextFirst;
-            second.velocityY = nextSecond;
-          } else {
-            first.velocityZ = nextFirst;
-            second.velocityZ = nextSecond;
-          }
-        }
-      }
+      handleSimImpacts(now);
+      active = true;
     }
 
     // Tray kick: a quick press-down and settle after impact.
@@ -1510,76 +1457,89 @@ export function createDiceScene(
     const count = Math.min(2, dice.length);
     let needsAnimation = false;
 
-    // Update dice transforms / targets.
+    // Update dice visibility and theme colors.
     for (let i = 0; i < diceRts.length; i += 1) {
       const rt = diceRts[i];
       const view = dice[i];
       if (!view || i >= count) {
         rt.group.visible = false;
         rt.shadow.visible = false;
-        if (rt.mode !== 'idle') rt.mode = 'idle';
         continue;
       }
       rt.group.visible = true;
       rt.shadow.visible = true;
-      rt.baseX = count > 1 ? (i === 0 ? -DIE_SEPARATION : DIE_SEPARATION) : 0;
-
       applyDieColors(rt, view, rolling);
+    }
 
+    const baseXs: [number, number] = [
+      baseXForIndex(count, 0),
+      baseXForIndex(count, 1),
+    ];
+    const startedRoll = rolling && !prevRolling;
+    const stoppedRoll = !rolling && prevRolling;
+    const startQuats = (): [SimQuat, SimQuat] => [
+      toSimQuat(diceRts[0].targetQuat),
+      toSimQuat(diceRts[1].targetQuat),
+    ];
+
+    if (!initialized) {
+      const targets = targetQuatsForState(state, count);
+      sim.snapToRest(count, baseXs, targets);
+      for (let i = 0; i < count; i += 1) {
+        const value = diceTargetValue(dice[i]) ?? 5;
+        diceRts[i].targetQuat.copy(FACE_TO_QUATERNION[value]);
+        applySimPose(diceRts[i], i);
+      }
+      lastTargetValues = [diceTargetValue(dice[0]), diceTargetValue(dice[1])];
+      lastTargetCount = count;
       if (rolling) {
-        if (!rt.initialised) {
-          rt.initialised = true;
-          rt.group.position.set(rt.baseX, DIE_BASE_Y, 0);
-        }
-        if (rt.mode !== 'tumble') {
-          rt.mode = 'tumble';
-          rt.tumbleStart = now;
-          const strength = Math.max(0.65, Math.min(1.55, state.rollStrength));
-          rt.velocityX = (count > 1 ? (i === 0 ? 1.45 : -1.45) : 0.65) * strength;
-          // Keep the hop low enough to stay inside the compact dice stage;
-          // stronger flicks still add horizontal and angular energy.
-          rt.velocityY = (1.15 + strength * 0.32) + i * 0.08;
-          rt.velocityZ = (i === 0 ? -0.78 : 0.72) * strength;
-        }
-        applyDieShadow(rt);
-        needsAnimation = true;
-        continue;
-      }
-
-      const raw = view.value;
-      const value =
-        typeof raw === 'number' && raw >= 1 && raw <= 6
-          ? Math.trunc(raw)
-          : 5;
-      const target = FACE_TO_QUATERNION[value];
-
-      if (!rt.initialised) {
-        rt.initialised = true;
-        rt.group.quaternion.copy(target);
-        rt.group.position.set(rt.baseX, DIE_BASE_Y, 0);
-        rt.targetValue = value;
-        rt.targetQuat.copy(target);
-        rt.mode = 'idle';
-      } else if (
-        rt.mode === 'tumble' ||
-        rt.targetValue !== value ||
-        (rt.mode === 'idle' &&
-          (Math.abs(rt.group.position.x - rt.baseX) > 0.001 ||
-            Math.abs(rt.group.position.y) > 0.001 ||
-            Math.abs(rt.group.position.z) > 0.001 ||
-            !rt.group.quaternion.equals(rt.targetQuat)))
-      ) {
-        rt.targetValue = value;
-        rt.targetQuat.copy(target);
-        rt.settleFrom.copy(rt.group.quaternion);
-        rt.settleFromX = rt.group.position.x;
-        rt.settleFromY = rt.group.position.y;
-        rt.settleFromZ = rt.group.position.z;
-        rt.settleStart = now;
-        rt.mode = 'settle';
+        sim.launch({
+          count,
+          baseXs,
+          startQuats: startQuats(),
+          strength: state.rollStrength,
+          direction: state.rollDirection,
+        });
         needsAnimation = true;
       }
-      applyDieShadow(rt);
+    } else if (rolling) {
+      if (startedRoll) {
+        sim.launch({
+          count,
+          baseXs,
+          startQuats: startQuats(),
+          strength: state.rollStrength,
+          direction: state.rollDirection,
+        });
+      }
+      needsAnimation = needsAnimation || sim.phase !== 'idle';
+    } else {
+      const targets = targetQuatsForState(state, count);
+      const values: [number | null, number | null] = [
+        diceTargetValue(dice[0]),
+        diceTargetValue(dice[1]),
+      ];
+      if (sim.phase === 'tumbling' || sim.phase === 'settling') {
+        // The roll resolved (or an Undo changed the result) while the dice are
+        // still moving; hand the authoritative faces to the guided landing.
+        sim.setTargets(targets);
+        needsAnimation = true;
+      } else {
+        const valuesChanged =
+          count !== lastTargetCount ||
+          values[0] !== lastTargetValues[0] ||
+          values[1] !== lastTargetValues[1];
+        if (valuesChanged || stoppedRoll) {
+          sim.settleFromCurrent(count, baseXs, targets);
+          needsAnimation = sim.phase !== 'idle';
+        }
+      }
+      for (let i = 0; i < count; i += 1) {
+        const value = diceTargetValue(dice[i]) ?? 5;
+        diceRts[i].targetQuat.copy(FACE_TO_QUATERNION[value]);
+      }
+      lastTargetValues = values;
+      lastTargetCount = count;
     }
 
     // Update pigs' palettes and coin targets.

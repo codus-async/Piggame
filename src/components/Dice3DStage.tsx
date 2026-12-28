@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EngineEventType, MatchPhase, Seat } from '@shared/types';
+import type { DiceRollDirection } from '@/lib/diceRoll';
 import type { DiceSceneHandle, DiceSceneState } from '@/three/diceScene';
 
 export interface Dice3DDie {
@@ -17,6 +18,7 @@ interface Dice3DStageProps {
   dice: Dice3DDie[];
   rolling: boolean;
   rollStrength: number;
+  rollDirection: DiceRollDirection;
   players: [Dice3DPlayer, Dice3DPlayer];
   targetScore: number;
   activeSeat: Seat;
@@ -56,6 +58,7 @@ function buildSceneState(props: Dice3DStageProps): DiceSceneState {
     })),
     rolling: props.rolling,
     rollStrength: props.rollStrength,
+    rollDirection: props.rollDirection,
     players: [
       { score: props.players[0].score, current: props.players[0].current },
       { score: props.players[1].score, current: props.players[1].current },
@@ -77,7 +80,7 @@ function buildSceneState(props: Dice3DStageProps): DiceSceneState {
  * SVG dice and CSS animations.
  */
 export function Dice3DStage(props: Dice3DStageProps) {
-  const { dice, rolling, rollStrength, children } = props;
+  const { dice, rolling, rollStrength, rollDirection, children } = props;
   const [enabled] = useState(supports3D);
   const [ready, setReady] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -130,6 +133,7 @@ export function Dice3DStage(props: Dice3DStageProps) {
         dice,
         rolling,
         rollStrength,
+        rollDirection,
         players,
         targetScore,
         activeSeat,
@@ -145,6 +149,7 @@ export function Dice3DStage(props: Dice3DStageProps) {
     dice,
     rolling,
     rollStrength,
+    rollDirection,
     players,
     targetScore,
     activeSeat,
