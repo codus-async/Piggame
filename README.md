@@ -10,7 +10,7 @@ Local two-player and vs-AI modes are fully offline. Online rooms share the same 
 - **Modes** — local two-player, vs AI (Easy / Medium / Hard), and online rooms for two players.
 - **Turn timer** — off or 15 / 30 / 45 / 60 seconds; local auto-holds/skips on expiry, online uses server deadlines and Durable Object alarms.
 - **Undo** — once per turn for safe rolls in local/AI play (not available online).
-- **Interface** - seamless split board with centered floating 3D dice (Three.js with SVG fallback), Roll/Hold/Undo controls, inline editable names, Web Audio sound effects, confetti, light/dark themes, and four accents (Rose, Zinc, Blue, Emerald). The 3D stage adds a thick lit tabletop and beveled felt tray, glossy rounded dice with raised pips, soft contact shadows, dynamic bounce lighting, and subtle pointer parallax.
+- **Interface** - seamless split board with centered floating 3D dice (Three.js with SVG fallback), Roll/Hold/Undo controls, inline editable names, Web Audio sound effects, confetti, light/dark themes, and four accents (Rose, Zinc, Blue, Emerald). The 3D stage adds a thick lit tabletop and beveled felt tray, glossy rounded dice with raised pips, soft contact shadows, layered studio lighting, and subtle pointer parallax.
 - **Activity dialog** — turn history, match + lifetime stats, and rules in one tabbed dialog.
 - **Persistence** — local game state, preferences, history and stats survive refresh via `localStorage` (with migrations from older saved versions).
 - **Keyboard shortcuts** — `R` roll, `Space` hold, `U` undo, `N` new game, `S` settings, `M` mute, `Esc` close overlays (plus `H`/`Enter` where applicable).
