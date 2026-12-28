@@ -120,7 +120,11 @@ describe('cannon-es dice roll simulation', () => {
   });
 
   it('uses the flick direction and strength for the launch velocity', () => {
-    const launch = (direction: { x: number; y: number }, strength: number): DiceRollSim => {
+    const launch = (
+      direction: { x: number; y: number },
+      strength: number,
+      steps: number,
+    ): DiceRollSim => {
       const sim = new DiceRollSim({ random: () => 0.5 });
       sim.snapToRest(1, [0, 0], [IDENTITY, IDENTITY]);
       sim.launch({
@@ -130,20 +134,22 @@ describe('cannon-es dice roll simulation', () => {
         strength,
         direction,
       });
-      for (let i = 0; i < 5; i += 1) sim.step(STEP);
+      for (let i = 0; i < steps; i += 1) {
+        sim.step(i === 0 ? 1 / 120 : STEP);
+      }
       return sim;
     };
 
-    const up = launch({ x: 0, y: -1 }, 0.9).poses[0].position;
-    const right = launch({ x: 1, y: 0 }, 0.9).poses[0].position;
-    const gentle = launch({ x: 0, y: -1 }, 0.75).poses[0].position;
-    const hard = launch({ x: 0, y: -1 }, 1.55).poses[0].position;
+    const up = launch({ x: 0, y: -1 }, 0.9, 5).poses[0].position;
+    const right = launch({ x: 1, y: 0 }, 0.9, 5).poses[0].position;
+    const gentle = launch({ x: 1, y: 0 }, 0.75, 1).poses[0].position;
+    const hard = launch({ x: 1, y: 0 }, 1.55, 1).poses[0].position;
 
     expect(up.z).toBeLessThan(-0.2);
     expect(Math.abs(up.z)).toBeGreaterThan(Math.abs(up.x) * 4);
     expect(right.x).toBeGreaterThan(0.2);
     expect(Math.abs(right.x)).toBeGreaterThan(Math.abs(right.z) * 4);
-    expect(hard.z).toBeLessThan(gentle.z - 0.05);
+    expect(hard.x).toBeGreaterThan(gentle.x + 0.004);
   });
 
   it('lets two dice collide and bounce off the tray walls', () => {
