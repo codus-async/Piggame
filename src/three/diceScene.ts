@@ -1746,6 +1746,7 @@ export function createDiceScene(
 
   stage?.addEventListener('pointermove', handleParallaxMove, { passive: true });
   stage?.addEventListener('pointerleave', resetParallax);
+  stage?.addEventListener('pointerup', resetParallax);
   stage?.addEventListener('pointercancel', resetParallax);
   window.addEventListener('blur', resetParallax);
 
@@ -1768,6 +1769,7 @@ export function createDiceScene(
       resizeObserver?.disconnect();
       stage?.removeEventListener('pointermove', handleParallaxMove);
       stage?.removeEventListener('pointerleave', resetParallax);
+      stage?.removeEventListener('pointerup', resetParallax);
       stage?.removeEventListener('pointercancel', resetParallax);
       window.removeEventListener('blur', resetParallax);
       window.removeEventListener('resize', resize);
