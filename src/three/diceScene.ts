@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { EngineEventType, MatchPhase, Seat } from '@shared/types';
 import type { DiceRollDirection } from '../lib/diceRoll';
-import { DiceRollSim, type SimImpact, type SimQuat } from './dicePhysics';
+import { DiceRollSim, type SimQuat } from './dicePhysics';
 
 export interface DiceSceneDie {
   value: number | null;
@@ -1454,7 +1454,7 @@ export function createDiceScene(
     lastState = state;
     const now = performance.now();
     const { dice, rolling } = state;
-    const count = Math.min(2, dice.length);
+    const count: 1 | 2 = dice.length > 1 ? 2 : 1;
     let needsAnimation = false;
 
     // Update dice visibility and theme colors.
