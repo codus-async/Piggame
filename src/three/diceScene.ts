@@ -157,8 +157,8 @@ const DIE_BASE_Y = TRAY_PLATE_Y + 0.49;
 // lightweight parallax effect without ever losing sight of the result.
 const CAMERA_BASE = new THREE.Vector3(0, 2.5, 4.35);
 const CAMERA_TARGET = new THREE.Vector3(0, -0.08, 0);
-const CAMERA_PARALLAX_X = 0.38;
-const CAMERA_PARALLAX_Y = 0.2;
+const CAMERA_PARALLAX_X = 0.34;
+const CAMERA_PARALLAX_Y = 0.18;
 const PIG_X = 1.86;
 const PIG_Z = -0.18;
 const COIN_X = 1.84;
@@ -255,18 +255,22 @@ function readTheme(): ThemeColors {
   const accent = readColor(styles, '--pig-accent', '#e11d48');
   const surface = readColor(styles, '--pig-surface', '#fafafa');
   const border = readColor(styles, '--pig-border-strong', '#d4d4d8');
+  const dark = document.documentElement.classList.contains('dark');
   return {
     dieBg: readColor(styles, '--pig-die-bg', '#ffffff'),
     diePip: readColor(styles, '--pig-die-pip', '#18181b'),
     diePipOne: readColor(styles, '--pig-die-pip-one', '#e11d48'),
     bustBg: readColor(styles, '--pig-die-bust-bg', '#fff1f2'),
     surface,
-    // A soft accent tint makes the tray readable against both the board
-    // background and the mobile center strip.
-    traySurface: surface.clone().lerp(accent, 0.1),
-    trayRim: border.clone().lerp(accent, 0.35),
-    tableSurface: surface.clone().lerp(border, 0.24),
-    tableRim: border.clone().lerp(accent, 0.16),
+    // The scene is lit well above 1.0, so these bases are deliberately a few
+    // steps darker than the CSS surface tokens; once lit they land back at the
+    // same soft palette while keeping clear separation between planes.
+    traySurface: surface.clone().lerp(accent, dark ? 0.18 : 0.34),
+    trayRim: border.clone().lerp(accent, dark ? 0.52 : 0.62),
+    tableSurface: dark
+      ? surface.clone().lerp(border, 0.65)
+      : border.clone().lerp(accent, 0.04),
+    tableRim: border.clone().lerp(accent, dark ? 0.42 : 0.5),
     accent,
     danger: readColor(styles, '--pig-danger', '#e11d48'),
   };
@@ -409,7 +413,7 @@ export function createDiceScene(
   // Neutral tone mapping keeps the theme colors faithful while giving glossy
   // highlights somewhere to roll off instead of clipping to flat white.
   renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.VSMShadowMap;
 
@@ -426,14 +430,14 @@ export function createDiceScene(
   environmentScene.dispose();
   pmrem.dispose();
   scene.environment = environmentTexture;
-  scene.environmentIntensity = 0.62;
+  scene.environmentIntensity = 0.52;
 
   // Warm key, cool fill and a back rim light separate the pieces from the
   // tabletop and sculpt the rounded edges of the dice.
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x7d7d89, 0.7);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x6f6f7d, 0.36);
   scene.add(hemi);
-  const key = new THREE.DirectionalLight(0xfff6ea, 2.15);
-  key.position.set(2.7, 4.8, 3.9);
+  const key = new THREE.DirectionalLight(0xfff4e6, 2.3);
+  key.position.set(2.9, 4.8, 3.7);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
   key.shadow.camera.left = -3.4;
@@ -446,10 +450,10 @@ export function createDiceScene(
   key.shadow.normalBias = 0.015;
   key.shadow.radius = 5;
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xe8f0ff, 0.55);
+  const fill = new THREE.DirectionalLight(0xdfe9ff, 0.42);
   fill.position.set(-3.2, 1.8, 2.4);
   scene.add(fill);
-  const rim = new THREE.DirectionalLight(0xffffff, 0.85);
+  const rim = new THREE.DirectionalLight(0xffffff, 0.9);
   rim.position.set(-1.4, 2.6, -4.2);
   scene.add(rim);
 
@@ -618,10 +622,17 @@ export function createDiceScene(
 
   // Shared geometry and materials for two softly rounded dice.
   const dieGeo = trackGeo(new RoundedBoxGeometry(0.98, 0.98, 0.98, 6, 0.11));
-  const pipGeo = trackGeo(new THREE.CircleGeometry(0.061, 16));
-  const onePipGeo = trackGeo(new THREE.CircleGeometry(0.078, 18));
-  const pipRimGeo = trackGeo(new THREE.RingGeometry(0.061, 0.083, 20));
-  const onePipRimGeo = trackGeo(new THREE.RingGeometry(0.078, 0.1, 20));
+  // Slightly raised, soft-edged pips catch a highlight of their own instead
+  // of reading as flat printed circles at glancing angles.
+  const pipGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.068, 0.016, 18));
+  pipGeo.rotateX(Math.PI / 2);
+  const onePipGeo = trackGeo(new THREE.CylinderGeometry(0.075, 0.084, 0.016, 20));
+  onePipGeo.rotateX(Math.PI / 2);
+  const pipRimGeo = trackGeo(new THREE.RingGeometry(0.064, 0.088, 22));
+  const onePipRimGeo = trackGeo(new THREE.RingGeometry(0.08, 0.104, 22));
+  const dieShadowGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
+  dieShadowGeo.rotateX(-Math.PI / 2);
+  const dieShadowTexture = trackTexture(createDieShadowTexture());
 
   const spinPresets: Array<[number, number, number]> = [
     [11.5, 8.2, 5.7],
@@ -632,36 +643,45 @@ export function createDiceScene(
   for (let index = 0; index < 2; index += 1) {
     const group = new THREE.Group();
     const bodyMat = trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: theme.dieBg,
-        roughness: 0.46,
-        metalness: 0.02,
+        roughness: 0.3,
+        metalness: 0,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.2,
+        reflectivity: 0.55,
+        envMapIntensity: 0.9,
       }),
     );
     const pipMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: theme.diePip,
-        roughness: 0.58,
+        roughness: 0.34,
         metalness: 0,
+        envMapIntensity: 0.7,
       }),
     );
     const oneMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: theme.diePipOne,
-        roughness: 0.58,
+        roughness: 0.34,
         metalness: 0,
+        envMapIntensity: 0.7,
       }),
     );
     const pipRimMat = trackMat(new THREE.MeshStandardMaterial({
       color: theme.diePip.clone().lerp(theme.dieBg, 0.24),
-      roughness: 0.62,
+      roughness: 0.5,
+      envMapIntensity: 0.5,
     }));
     const oneRimMat = trackMat(new THREE.MeshStandardMaterial({
       color: theme.diePipOne.clone().lerp(theme.dieBg, 0.2),
-      roughness: 0.62,
+      roughness: 0.5,
+      envMapIntensity: 0.5,
     }));
     const bodyMesh = new THREE.Mesh(dieGeo, bodyMat);
     bodyMesh.castShadow = true;
+    bodyMesh.receiveShadow = true;
     group.add(bodyMesh);
 
     for (let value = 1; value <= 6; value += 1) {
@@ -680,7 +700,7 @@ export function createDiceScene(
         );
         pip.position
           .copy(basis.normal)
-          .multiplyScalar(0.494)
+          .multiplyScalar(0.495)
           .addScaledVector(basis.u, (cx - 50) / 100)
           .addScaledVector(basis.v, -(cy - 50) / 100);
         pip.quaternion.copy(faceQuat);
@@ -692,7 +712,7 @@ export function createDiceScene(
         );
         bevel.position
           .copy(basis.normal)
-          .multiplyScalar(0.492)
+          .multiplyScalar(0.4895)
           .addScaledVector(basis.u, (cx - 50) / 100)
           .addScaledVector(basis.v, -(cy - 50) / 100);
         bevel.quaternion.copy(faceQuat);
@@ -703,8 +723,25 @@ export function createDiceScene(
     group.visible = false;
     scene.add(group);
 
+    const shadowMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: dieShadowTexture,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    const shadow = new THREE.Mesh(dieShadowGeo, shadowMat);
+    shadow.position.y = TRAY_PLATE_Y + 0.004;
+    shadow.visible = false;
+    shadow.renderOrder = 1;
+    scene.add(shadow);
+
     diceRts.push({
       group,
+      shadow,
+      shadowMat,
       bodyMat,
       pipMat,
       oneMat,
@@ -900,6 +937,30 @@ export function createDiceScene(
   let rafId = 0;
   let lastFrameTime = 0;
   let resizeObserver: ResizeObserver | null = null;
+  const parallaxCurrent = { x: 0, y: 0 };
+  const parallaxTarget = { x: 0, y: 0 };
+
+  function applyDieShadow(rt: DieRuntime): void {
+    const lift = Math.max(0, rt.group.position.y - DIE_BASE_Y);
+    const spread = 1 + lift * 0.55;
+    rt.shadow.position.x = rt.group.position.x - lift * 0.3;
+    rt.shadow.position.z = rt.group.position.z - lift * 0.22;
+    rt.shadow.scale.set(0.92 * spread, 1, 0.92 * spread);
+    rt.shadowMat.opacity = Math.max(0.08, 0.3 - lift * 0.15);
+  }
+
+  function applyCamera(): void {
+    camera.position.set(
+      CAMERA_BASE.x + parallaxCurrent.x * CAMERA_PARALLAX_X,
+      CAMERA_BASE.y - parallaxCurrent.y * CAMERA_PARALLAX_Y,
+      CAMERA_BASE.z,
+    );
+    camera.lookAt(
+      CAMERA_TARGET.x + parallaxCurrent.x * 0.12,
+      CAMERA_TARGET.y - parallaxCurrent.y * 0.05,
+      CAMERA_TARGET.z,
+    );
+  }
 
   function applyDieColors(
     rt: DieRuntime,
@@ -951,10 +1012,15 @@ export function createDiceScene(
   }
 
   function refreshPalette(): void {
-    tableRimMat.color.copy(theme.tableRim);
+    tableSlabMat.color.copy(theme.tableRim);
     tableMat.color.copy(theme.tableSurface);
-    rimMat.color.copy(theme.trayRim);
+    trayBaseMat.color.copy(theme.trayRim);
+    wallMat.color.copy(theme.trayRim);
     plateMat.color.copy(theme.traySurface);
+    const dark = document.documentElement.classList.contains('dark');
+    dropShadowMat.opacity = dark ? 0.56 : 0.34;
+    scene.environmentIntensity = dark ? 0.46 : 0.52;
+    renderer.toneMappingExposure = dark ? 1.08 : 1.0;
     if (!lastState) return;
     for (let i = 0; i < diceRts.length; i += 1) {
       const view = lastState.dice[i];
@@ -1195,6 +1261,30 @@ export function createDiceScene(
     lastFrameTime = now;
     let active = false;
 
+    // Ease the camera toward the pointer-driven parallax target. The loop only
+    // stays alive while the camera is actually settling.
+    const camFactor = dt > 0 ? 1 - Math.exp(-dt * 9) : 0;
+    const nextCamX =
+      parallaxCurrent.x + (parallaxTarget.x - parallaxCurrent.x) * camFactor;
+    const nextCamY =
+      parallaxCurrent.y + (parallaxTarget.y - parallaxCurrent.y) * camFactor;
+    if (Math.abs(nextCamX - parallaxCurrent.x) > 0.0004) {
+      parallaxCurrent.x = nextCamX;
+      applyCamera();
+      active = true;
+    } else if (parallaxCurrent.x !== parallaxTarget.x) {
+      parallaxCurrent.x = parallaxTarget.x;
+      applyCamera();
+    }
+    if (Math.abs(nextCamY - parallaxCurrent.y) > 0.0004) {
+      parallaxCurrent.y = nextCamY;
+      applyCamera();
+      active = true;
+    } else if (parallaxCurrent.y !== parallaxTarget.y) {
+      parallaxCurrent.y = parallaxTarget.y;
+      applyCamera();
+    }
+
     // Dice tumble and settle.
     for (let i = 0; i < diceRts.length; i += 1) {
       const rt = diceRts[i];
@@ -1275,6 +1365,8 @@ export function createDiceScene(
           rt.mode = 'idle';
         }
       }
+
+      applyDieShadow(rt);
     }
 
     // An oriented-box approximation keeps two dice from passing through one
@@ -1424,10 +1516,12 @@ export function createDiceScene(
       const view = dice[i];
       if (!view || i >= count) {
         rt.group.visible = false;
+        rt.shadow.visible = false;
         if (rt.mode !== 'idle') rt.mode = 'idle';
         continue;
       }
       rt.group.visible = true;
+      rt.shadow.visible = true;
       rt.baseX = count > 1 ? (i === 0 ? -DIE_SEPARATION : DIE_SEPARATION) : 0;
 
       applyDieColors(rt, view, rolling);
@@ -1447,6 +1541,7 @@ export function createDiceScene(
           rt.velocityY = (1.15 + strength * 0.32) + i * 0.08;
           rt.velocityZ = (i === 0 ? -0.78 : 0.72) * strength;
         }
+        applyDieShadow(rt);
         needsAnimation = true;
         continue;
       }
@@ -1484,6 +1579,7 @@ export function createDiceScene(
         rt.mode = 'settle';
         needsAnimation = true;
       }
+      applyDieShadow(rt);
     }
 
     // Update pigs' palettes and coin targets.
@@ -1616,6 +1712,43 @@ export function createDiceScene(
     attributeFilter: ['class', 'style', 'data-accent'],
   });
 
+  // Subtle pointer parallax: moving across the stage shifts the camera a few
+  // degrees, so tray walls and die edges reveal their depth.
+  const stage = canvas.parentElement;
+  function handleParallaxMove(event: PointerEvent): void {
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nextX = Math.max(
+      -1,
+      Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1),
+    );
+    const nextY = Math.max(
+      -1,
+      Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1),
+    );
+    if (
+      Math.abs(nextX - parallaxTarget.x) < 0.004 &&
+      Math.abs(nextY - parallaxTarget.y) < 0.004
+    ) {
+      return;
+    }
+    parallaxTarget.x = nextX;
+    parallaxTarget.y = nextY;
+    startLoop();
+  }
+  function resetParallax(): void {
+    if (parallaxTarget.x === 0 && parallaxTarget.y === 0) return;
+    parallaxTarget.x = 0;
+    parallaxTarget.y = 0;
+    startLoop();
+  }
+
+  stage?.addEventListener('pointermove', handleParallaxMove, { passive: true });
+  stage?.addEventListener('pointerleave', resetParallax);
+  stage?.addEventListener('pointercancel', resetParallax);
+  window.addEventListener('blur', resetParallax);
+
   if (typeof ResizeObserver === 'function') {
     resizeObserver = new ResizeObserver(() => resize());
     resizeObserver.observe(canvas.parentElement ?? canvas);
@@ -1633,6 +1766,10 @@ export function createDiceScene(
       cancelAnimationFrame(rafId);
       themeObserver.disconnect();
       resizeObserver?.disconnect();
+      stage?.removeEventListener('pointermove', handleParallaxMove);
+      stage?.removeEventListener('pointerleave', resetParallax);
+      stage?.removeEventListener('pointercancel', resetParallax);
+      window.removeEventListener('blur', resetParallax);
       window.removeEventListener('resize', resize);
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
