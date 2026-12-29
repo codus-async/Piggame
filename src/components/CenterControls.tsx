@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Dices, PiggyBank, Timer, Undo2 } from 'lucide-react';
 import type { EngineEventType, MatchPhase, Seat } from '@shared/types';
 import type { DiceRollDirection } from '@/lib/diceRoll';
@@ -27,6 +27,8 @@ interface CenterControlsProps {
   canUndo: boolean;
   undoVisible: boolean;
   rolling: boolean;
+  /** Increments for every roll so the 3D dice start physics even on fast replies. */
+  rollSeq: number;
   players: [Dice3DPlayer, Dice3DPlayer];
   targetScore: number;
   activeSeat: Seat;
@@ -48,6 +50,7 @@ export function CenterControls({
   canUndo,
   undoVisible,
   rolling,
+  rollSeq,
   players,
   targetScore,
   activeSeat,
@@ -68,6 +71,17 @@ export function CenterControls({
     y: number;
     time: number;
   } | null>(null);
+  const wasRolling = useRef(rolling);
+
+  // Direction and strength describe the throw that was just made; clear them
+  // once it lands so AI/opponent/keyboard throws use the neutral launch.
+  useEffect(() => {
+    if (wasRolling.current && !rolling) {
+      setRollStrength(0.9);
+      setRollDirection({ x: 0, y: 0 });
+    }
+    wasRolling.current = rolling;
+  }, [rolling]);
 
   function beginDiceFlick(event: ReactPointerEvent<HTMLDivElement>): void {
     if (!canRoll || rolling || event.button !== 0) return;
@@ -161,6 +175,7 @@ export function CenterControls({
         <Dice3DStage
           dice={dice}
           rolling={rolling}
+          rollSeq={rollSeq}
           rollStrength={rollStrength}
           rollDirection={rollDirection}
           players={players}

@@ -275,6 +275,7 @@ export default function App() {
 
   const onlineRolling = onlineView !== null && online.pendingKind === 'roll';
   const rolling = (!inOnlineRoom && local.isRolling) || onlineRolling;
+  const rollSeq = onlineView ? online.rollSeq : local.rollSeq;
   const diceView = buildDiceView(viewConfig, viewMatch.dice, rolling, viewMatch.lastEvent);
 
   const canRoll = onlineView ? online.canRoll : local.canRoll;
@@ -639,6 +640,7 @@ export default function App() {
             canUndo={canUndo}
             undoVisible={canUndo}
             rolling={rolling}
+            rollSeq={rollSeq}
             players={[
               {
                 score: viewMatch.players[0].score,

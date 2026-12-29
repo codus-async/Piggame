@@ -64,7 +64,9 @@ const DEFAULT_LAYOUT: DicePhysicsLayout = {
 
 const FIXED_STEP = 1 / 120;
 const MAX_FRAME_DT = 0.05;
-const MAX_SUBSTEPS = 5;
+const MAX_SUBSTEPS = 6;
+/** Largest wall-clock gap credited to a single frame (e.g. tab wake-up). */
+const MAX_ELAPSED_DT = 0.25;
 
 // The tray is compact, so the dice are intentionally low-friction and rely on
 // damping plus wall/die impacts to drain energy. This keeps them lively and
@@ -357,9 +359,9 @@ export class DiceRollSim {
       ? Math.atan2(dirX, dirZ)
       : randomAngle;
 
-    const launchSpeed = (3.7 + power * 1.25) * (0.9 + this.random() * 0.2);
-    const launchLift = (1.16 + power * 0.3) * (0.88 + this.random() * 0.24);
-    const spinScale = (10 + power * 4.5) * (0.86 + this.random() * 0.28);
+    const launchSpeed = (3.6 + power * 1.5) * (0.92 + this.random() * 0.16);
+    const launchLift = (2.2 + power * 1.15) * (0.9 + this.random() * 0.2);
+    const spinScale = (11 + power * 5) * (0.86 + this.random() * 0.28);
     // Fan the two dice toward one another so their paths cross and collide,
     // no matter which way the tray was flicked. A die that starts on the left
     // is sent slightly right for a forward flick (and vice versa), which keeps
@@ -401,7 +403,7 @@ export class DiceRollSim {
       const launchQuat = yawQuat.mult(baseQuat);
       launchQuat.normalize();
 
-      body.position.set(this.baseXs[i], this.restY + 0.008, 0);
+      body.position.set(this.baseXs[i], this.restY + 0.02, 0);
       body.previousPosition.copy(body.position);
       body.interpolatedPosition.copy(body.position);
       body.quaternion.copy(launchQuat);
@@ -493,15 +495,19 @@ export class DiceRollSim {
   /** Advance the simulation by a frame delta and return nothing; drain impacts separately. */
   step(deltaSeconds: number): void {
     if (this._phase === 'idle') return;
-    const dt = clamp(deltaSeconds, 0, MAX_FRAME_DT);
+    const rawDt = Number.isFinite(deltaSeconds) ? Math.max(0, deltaSeconds) : 0;
+    const elapsedDt = Math.min(rawDt, MAX_ELAPSED_DT);
 
     if (this._phase === 'settling') {
-      this.stepSettling(dt);
+      this.stepSettling(elapsedDt);
       return;
     }
 
-    this.elapsedMs += dt * 1000;
-    this.accumulator += dt;
+    // The roll clock follows real time while physics integration is capped per
+    // frame, so a slow frame or background tab never stretches the tumble far
+    // past the game's result timer.
+    this.elapsedMs += elapsedDt * 1000;
+    this.accumulator += Math.min(rawDt, MAX_FRAME_DT);
     let steps = 0;
     while (this.accumulator >= FIXED_STEP && steps < MAX_SUBSTEPS) {
       this.stepPhysics(FIXED_STEP);

@@ -39,6 +39,8 @@ export interface OnlineState {
   error: OnlineError | null;
   pending: boolean;
   pendingKind: 'roll' | 'hold' | 'rematch' | null;
+  /** Increments once for every roll (own or opponent) to trigger the 3D physics. */
+  rollSeq: number;
   latencyMs: number | null;
   clockOffsetMs: number;
   victoryDismissed: boolean;
@@ -62,6 +64,7 @@ function idleState(): OnlineState {
     error: null,
     pending: false,
     pendingKind: null,
+    rollSeq: 0,
     latencyMs: null,
     clockOffsetMs: 0,
     victoryDismissed: false,
@@ -564,7 +567,12 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
           sfx.hold();
         }
       }
-      setState(previous => ({ ...previous, pending: true, pendingKind }));
+      setState(previous => ({
+        ...previous,
+        pending: true,
+        pendingKind,
+        rollSeq: kind === 'roll' ? previous.rollSeq + 1 : previous.rollSeq,
+      }));
       if (pendingTimeoutRef.current !== null) window.clearTimeout(pendingTimeoutRef.current);
       pendingTimeoutRef.current = window.setTimeout(() => {
         if (pendingRef.current?.requestId !== requestId) return;
@@ -616,6 +624,20 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
         emitGameEventFeedback(event, 'online');
       } else if (event?.type === 'roll' && skipOptimisticSound) {
         emitDiceLandingFeedback();
+      }
+      // Opponent throws arrive with their result already attached: bump the
+      // roll counter so the 3D dice still play a full physics roll and land.
+      const isRemoteRoll =
+        event !== null &&
+        !skipOptimisticSound &&
+        event.seat !== null &&
+        event.seat !== stateRef.current.seat &&
+        (event.type === 'roll' ||
+          event.type === 'doubles' ||
+          event.type === 'bust' ||
+          event.type === 'snakeEyes');
+      if (isRemoteRoll) {
+        setState(previous => ({ ...previous, rollSeq: previous.rollSeq + 1 }));
       }
     } else if (seq < seenEventSeqRef.current) {
       seenEventSeqRef.current = seq;
@@ -692,6 +714,7 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
     error: state.error,
     pending: state.pending,
     pendingKind: state.pendingKind,
+    rollSeq: state.rollSeq,
     latencyMs: state.latencyMs,
     clockOffsetMs: state.clockOffsetMs,
     victoryDismissed: state.victoryDismissed,

@@ -19,6 +19,8 @@ export interface DiceScenePlayer {
 export interface DiceSceneState {
   dice: DiceSceneDie[];
   rolling: boolean;
+  /** Increments on every throw (human, AI or online) to trigger a physics roll. */
+  rollSeq: number;
   rollStrength: number;
   rollDirection: DiceRollDirection;
   players: [DiceScenePlayer, DiceScenePlayer];
@@ -947,6 +949,7 @@ export function createDiceScene(
   let prevCurrents: [number, number] = [0, 0];
   let lastTargetValues: [number | null, number | null] = [null, null];
   let lastTargetCount = 0;
+  let lastRollSeq = 0;
   let initialized = false;
 
   let trayKickStart = -1;
@@ -1475,12 +1478,24 @@ export function createDiceScene(
       baseXForIndex(count, 0),
       baseXForIndex(count, 1),
     ];
-    const startedRoll = rolling && !prevRolling;
+    const startedRoll = initialized
+      ? state.rollSeq !== lastRollSeq
+      : rolling;
     const stoppedRoll = !rolling && prevRolling;
     const startQuats = (): [SimQuat, SimQuat] => [
       toSimQuat(diceRts[0].targetQuat),
       toSimQuat(diceRts[1].targetQuat),
     ];
+    const launchRoll = (): void => {
+      sim.launch({
+        count,
+        baseXs,
+        startQuats: startQuats(),
+        strength: state.rollStrength,
+        direction: state.rollDirection,
+      });
+      needsAnimation = true;
+    };
 
     if (!initialized) {
       const targets = targetQuatsForState(state, count);
@@ -1492,36 +1507,21 @@ export function createDiceScene(
       }
       lastTargetValues = [diceTargetValue(dice[0]), diceTargetValue(dice[1])];
       lastTargetCount = count;
-      if (rolling) {
-        sim.launch({
-          count,
-          baseXs,
-          startQuats: startQuats(),
-          strength: state.rollStrength,
-          direction: state.rollDirection,
-        });
-        needsAnimation = true;
-      }
-    } else if (rolling) {
-      if (startedRoll) {
-        sim.launch({
-          count,
-          baseXs,
-          startQuats: startQuats(),
-          strength: state.rollStrength,
-          direction: state.rollDirection,
-        });
-      }
-      needsAnimation = needsAnimation || sim.phase !== 'idle';
-    } else {
+      if (rolling) launchRoll();
+    } else if (startedRoll) {
+      launchRoll();
+    }
+
+    if (!rolling) {
       const targets = targetQuatsForState(state, count);
       const values: [number | null, number | null] = [
         diceTargetValue(dice[0]),
         diceTargetValue(dice[1]),
       ];
       if (sim.phase === 'tumbling' || sim.phase === 'settling') {
-        // The roll resolved (or an Undo changed the result) while the dice are
-        // still moving; hand the authoritative faces to the guided landing.
+        // The result is known (or changed mid-landing): hand the authoritative
+        // faces to the guided landing; physics keeps tumbling until the
+        // minimum tumble time has elapsed.
         sim.setTargets(targets);
         needsAnimation = true;
       } else {
@@ -1529,9 +1529,11 @@ export function createDiceScene(
           count !== lastTargetCount ||
           values[0] !== lastTargetValues[0] ||
           values[1] !== lastTargetValues[1];
+        // Idle changes (Undo, New Game, dice count) glide into place; a roll
+        // that resolved before it could launch still gets a short settle.
         if (valuesChanged || stoppedRoll) {
           sim.settleFromCurrent(count, baseXs, targets);
-          needsAnimation = sim.phase !== 'idle';
+          needsAnimation = needsAnimation || sim.phase !== 'idle';
         }
       }
       for (let i = 0; i < count; i += 1) {
@@ -1541,6 +1543,7 @@ export function createDiceScene(
       lastTargetValues = values;
       lastTargetCount = count;
     }
+    lastRollSeq = state.rollSeq;
 
     // Update pigs' palettes and coin targets.
     for (const pig of pigs) {

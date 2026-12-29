@@ -19,6 +19,9 @@ export interface UsePigGameOptions {
 export function usePigGame({ paused }: UsePigGameOptions) {
   const [state, dispatch] = useReducer(localGameReducer, null, () => loadLocalState());
   const [isRolling, setIsRolling] = useState(false);
+  // Monotonic counter so the 3D scene can start a physics roll for every throw
+  // (human or AI), even if the result arrives before a frame renders.
+  const [rollSeq, setRollSeq] = useState(0);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -86,6 +89,7 @@ export function usePigGame({ paused }: UsePigGameOptions) {
 
     sfx.roll();
     setIsRolling(true);
+    setRollSeq(seq => seq + 1);
     dispatch({ type: 'ROLL_START', now: Date.now() });
 
     rollTimerRef.current = window.setTimeout(() => {
@@ -268,6 +272,7 @@ export function usePigGame({ paused }: UsePigGameOptions) {
     activeSeat,
     aiTurn,
     isRolling,
+    rollSeq,
     canRoll,
     canHold,
     canUndo,
