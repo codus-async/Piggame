@@ -10,7 +10,7 @@ Local two-player and vs-AI modes are fully offline. Online rooms share the same 
 - **Modes** — local two-player, vs AI (Easy / Medium / Hard), and online rooms for two players.
 - **Turn timer** — off or 15 / 30 / 45 / 60 seconds; local auto-holds/skips on expiry, online uses server deadlines and Durable Object alarms.
 - **Undo** — once per turn for safe rolls in local/AI play (not available online).
-- **Interface** - seamless split board with centered floating 3D dice (Three.js with SVG fallback), Roll/Hold/Undo controls, inline editable names, Web Audio sound effects, confetti, light/dark themes, and four accents (Rose, Zinc, Blue, Emerald). The 3D stage adds a thick lit tabletop and beveled felt tray, glossy rounded dice with raised pips, soft contact shadows, layered studio lighting, and subtle pointer parallax.
+- **Interface** - seamless split board with centered floating 3D dice (Three.js with SVG fallback), Roll/Hold/Undo controls, inline editable names, Web Audio sound effects, confetti, light/dark themes, and four accents (Rose, Zinc, Blue, Emerald). The 3D stage adds a thick lit tabletop and beveled felt tray, glossy rounded dice with raised pips, soft contact shadows, layered studio lighting, and subtle pointer parallax. Rolls run on a real `cannon-es` rigid-body simulation: flicking the dice launches them in that direction and they bounce off the felt, tray walls and each other before a short guided landing onto the authoritative faces.
 - **Activity dialog** — turn history, match + lifetime stats, and rules in one tabbed dialog.
 - **Persistence** — local game state, preferences, history and stats survive refresh via `localStorage` (with migrations from older saved versions).
 - **Keyboard shortcuts** — `R` roll, `Space` hold, `U` undo, `N` new game, `S` settings, `M` mute, `Esc` close overlays (plus `H`/`Enter` where applicable).
@@ -87,18 +87,20 @@ src/
   App.tsx         Board orchestration for local/AI/online modes
   components/     Board, 3D dice stage, dialogs, settings, activity, victory, confetti
   three/
-    diceScene.ts    Imperative Three.js dice tray: tumble/settle animation, theme sync, dispose
+    dicePhysics.ts  Cannon-es rigid-body roll: flick launch, impacts, guided landing
+    diceScene.ts    Imperative Three.js dice tray: physics sync, theme, dispose
   hooks/
     usePigGame.ts   Offline local/AI state machine + persistence + timers
     useOnlineGame.ts WebSocket session, reconnect, pending actions, clock sync
   lib/
     ai.ts, localGame.ts, storage.ts, audio.ts, confetti.ts, feedback.ts
+    diceRoll.ts     Shared roll timing and flick direction types
     online/       Room HTTP client, guest identity, URL/clipboard helpers
 worker/
   index.ts        Worker fetch handler: /api/health, /api/rooms, socket proxy
   room.ts         RoomDurableObject: SQLite state, WebSockets, alarms, rules
 tests/
-  unit/           Engine, AI, local game, storage, protocol
+  unit/           Engine, AI, local game, storage, protocol, dice physics
   worker/         End-to-end Worker + Durable Object tests in workerd
 specs/            One Markdown specification per implementation task
 ```

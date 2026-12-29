@@ -15,7 +15,7 @@ Keep local two-player and vs-AI play completely offline while retaining all feat
   - `saveLocalState` writes the whole state on every commit.
   - `loadLocalState` hydrates sanitized v4 fields, migrates legacy `pig-game-v3` (scores, names, settings, timer, undo, history, stats), then older `pig-game-v2` / `pig-stats` keys, and falls back to a clean state for corrupt data or unavailable storage.
 - `src/hooks/usePigGame.ts` — orchestration:
-  - Dice rolling uses `rollDice`, a 250 ms visual delay (0 ms for reduced motion) and an animation token to cancel stale rolls on new game or unmount.
+  - Dice rolling uses `rollDice`, a `ROLL_ANIMATION_MS` (400 ms) visual delay (0 ms for reduced motion) and an animation token to cancel stale rolls on new game or unmount. Every throw also gets a fresh `rollSeq` from the shared roll sequence in `src/lib/diceRoll.ts`, which tells the 3D scene to launch a physics roll even if the result arrives in the same frame.
   - AI seat 1 acts after a 650 ms think delay using `chooseAiAction`, never while paused, rolling or finished. Its moves go through the same reducer/engine.
   - Deadline-driven timer dispatches `TICK` and auto-holds/skips when it expires; helpers pause the clock while overlays or an online room are active and resume afterwards.
   - Feedback is emitted once per new `eventSeq`; loading persisted history never replays sound/confetti. Sound, confetti and toasts live in `audio.ts`, `confetti.ts`, `feedback.ts`.

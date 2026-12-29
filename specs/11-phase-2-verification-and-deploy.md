@@ -69,7 +69,7 @@ The repository's Vercel frontend (`https://piggame-bice.vercel.app`) can use a C
 ## 3D dice checks
 
 - With WebGL enabled, the `.pig-dice-canvas[data-ready="true"]` canvas fades in over the SVG slots; the SVG dice stay in the DOM (with their `Die showing N` labels) for accessibility and stop animating once hidden. In a reduced-motion or WebGL-less browser the canvas is not mounted and the SVG fallback stays visible.
-- Roll locally and online: dice tumble continuously while the action is pending, then settle onto the authoritative face value (`1`–`6`) with the same result shown in the DOM labels. One-die and two-dice configurations, bust tint, light/dark themes and accent changes should update the scene; idle frames should not keep a `requestAnimationFrame` loop running.
+- Roll locally and online: every throw (including an opponent's) launches a physics tumble, then lands onto the authoritative face value (`1`–`6`) with the same result shown in the DOM labels. A flick nudges the launch direction; one-die and two-dice configurations, bust tint, light/dark themes and accent changes should update the scene; idle frames should not keep a `requestAnimationFrame` loop running.
 - After switching away from the board the renderer is disposed without console errors or lingering WebGL contexts.
 
 ## Notes

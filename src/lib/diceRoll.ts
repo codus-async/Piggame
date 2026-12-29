@@ -14,3 +14,15 @@ export interface DiceRollDirection {
   x: number;
   y: number;
 }
+
+let rollSequence = 0;
+
+/**
+ * Monotonic throw id shared by local and online play. Using one counter means
+ * the 3D scene sees a fresh id for every throw and never mistakes a mode
+ * switch (online.rollSeq resetting to 0) for a roll.
+ */
+export function nextRollSequence(): number {
+  rollSequence += 1;
+  return rollSequence;
+}

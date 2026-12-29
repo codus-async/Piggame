@@ -13,6 +13,7 @@ import {
 import { configWithPatch } from '@shared/engine';
 import type { GameConfig, Seat } from '@shared/types';
 import { emitDiceLandingFeedback, emitGameEventFeedback } from '../lib/feedback';
+import { nextRollSequence } from '../lib/diceRoll';
 import { sfx } from '../lib/audio';
 import {
   closeSocketQuietly,
@@ -571,7 +572,7 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
         ...previous,
         pending: true,
         pendingKind,
-        rollSeq: kind === 'roll' ? previous.rollSeq + 1 : previous.rollSeq,
+        rollSeq: kind === 'roll' ? nextRollSequence() : previous.rollSeq,
       }));
       if (pendingTimeoutRef.current !== null) window.clearTimeout(pendingTimeoutRef.current);
       pendingTimeoutRef.current = window.setTimeout(() => {
@@ -637,7 +638,7 @@ export function useOnlineGame({ defaultName }: UseOnlineGameOptions) {
           event.type === 'bust' ||
           event.type === 'snakeEyes');
       if (isRemoteRoll) {
-        setState(previous => ({ ...previous, rollSeq: previous.rollSeq + 1 }));
+        setState(previous => ({ ...previous, rollSeq: nextRollSequence() }));
       }
     } else if (seq < seenEventSeqRef.current) {
       seenEventSeqRef.current = seq;

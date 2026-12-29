@@ -275,7 +275,7 @@ export default function App() {
 
   const onlineRolling = onlineView !== null && online.pendingKind === 'roll';
   const rolling = (!inOnlineRoom && local.isRolling) || onlineRolling;
-  const rollSeq = onlineView ? online.rollSeq : local.rollSeq;
+  const rollSeq = Math.max(local.rollSeq, online.rollSeq);
   const diceView = buildDiceView(viewConfig, viewMatch.dice, rolling, viewMatch.lastEvent);
 
   const canRoll = onlineView ? online.canRoll : local.canRoll;

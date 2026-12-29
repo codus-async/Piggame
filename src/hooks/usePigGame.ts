@@ -4,7 +4,7 @@ import type { AiDifficulty, GameConfig, Seat } from '@shared/types';
 import { chooseAiAction } from '../lib/ai';
 import { setSfxMuted, sfx } from '../lib/audio';
 import { prefersReducedMotion, stopConfetti } from '../lib/confetti';
-import { ROLL_ANIMATION_MS } from '../lib/diceRoll';
+import { nextRollSequence, ROLL_ANIMATION_MS } from '../lib/diceRoll';
 import { emitGameEventFeedback } from '../lib/feedback';
 import { localGameReducer } from '../lib/localGame';
 import { loadLocalState, saveLocalState } from '../lib/storage';
@@ -89,7 +89,7 @@ export function usePigGame({ paused }: UsePigGameOptions) {
 
     sfx.roll();
     setIsRolling(true);
-    setRollSeq(seq => seq + 1);
+    setRollSeq(nextRollSequence());
     dispatch({ type: 'ROLL_START', now: Date.now() });
 
     rollTimerRef.current = window.setTimeout(() => {
