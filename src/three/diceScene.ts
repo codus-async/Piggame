@@ -148,31 +148,33 @@ const FACE_TO_QUATERNION: Record<number, THREE.Quaternion> = {
 };
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
-const TABLE_WIDTH = 4.5;
-const TABLE_DEPTH = 2.04;
+// Open table, Ludo-style: no tray. The dice roll across the whole tabletop
+// inside a low rim, with the pigs watching from the back corners.
+const TABLE_WIDTH = 4.7;
+const TABLE_DEPTH = 2.15;
 const TABLE_THICKNESS = 0.16;
-const TRAY_WIDTH = 2.6;
-const TRAY_DEPTH = 1.9;
-const TRAY_WALL_THICKNESS = 0.09;
-const TRAY_WALL_HEIGHT = 0.115;
-const TRAY_BASE_HEIGHT = 0.13;
-const DIE_HALF_SIZE = 0.49;
-const DIE_SEPARATION = 0.61;
+const RIM_THICKNESS = 0.07;
+const RIM_HEIGHT = 0.07;
+/** Physics bounds inside the rim, kept clear of the corner pigs. */
+const PLAY_HALF_X = 1.98;
+const PLAY_HALF_Z = 0.9;
+const DIE_HALF_SIZE = 0.4;
+const DIE_SEPARATION = 0.52;
 const TABLE_TOP_Y = -0.59;
-const TRAY_PLATE_Y = -0.55;
-const DIE_BASE_Y = TRAY_PLATE_Y + 0.49;
+const FLOOR_Y = TABLE_TOP_Y + 0.002;
+const DIE_BASE_Y = FLOOR_Y + DIE_HALF_SIZE;
 
 // Resting camera pose. The pointer nudges the camera around this point for a
 // lightweight parallax effect without ever losing sight of the result.
-const CAMERA_BASE = new THREE.Vector3(0, 2.5, 4.35);
+const CAMERA_BASE = new THREE.Vector3(0, 2.75, 4.75);
 const CAMERA_TARGET = new THREE.Vector3(0, -0.08, 0);
 const CAMERA_PARALLAX_X = 0.34;
 const CAMERA_PARALLAX_Y = 0.18;
-const PIG_X = 1.86;
-const PIG_Z = -0.18;
-const COIN_X = 1.84;
-const COIN_Z = 0.38;
-const PIG_BASE_SCALE = 0.84;
+const PIG_X = 2.08;
+const PIG_Z = -0.7;
+const COIN_X = 2.06;
+const COIN_Z = -0.28;
+const PIG_BASE_SCALE = 0.66;
 const COIN_COUNT = 6;
 
 interface ThemeColors {
@@ -533,84 +535,46 @@ export function createDiceScene(
   table.position.y = TABLE_TOP_Y + 0.002;
   scene.add(table);
 
-  // Dice tray: a beveled outer base, an inset felt bed and four rounded walls.
-  // Grouped so the whole tray can react to rolls and impacts.
+  // Low rim around the table edge: just enough lip to read as the boundary
+  // the dice bounce off, without penning them into a tray. Grouped so the
+  // rim can react to rolls and impacts.
   const trayGroup = new THREE.Group();
-  const trayBaseMat = trackMat(
+  const rimMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: theme.trayRim,
-      roughness: 0.52,
-      metalness: 0.03,
-      envMapIntensity: 0.65,
+      roughness: 0.5,
+      metalness: 0.04,
+      envMapIntensity: 0.75,
     }),
   );
-  const trayBase = new THREE.Mesh(
-    trackGeo(
-      new RoundedBoxGeometry(
-        TRAY_WIDTH + 0.06,
-        TRAY_BASE_HEIGHT,
-        TRAY_DEPTH + 0.06,
-        4,
-        0.055,
-      ),
-    ),
-    trayBaseMat,
-  );
-  trayBase.position.y = TRAY_PLATE_Y - 0.001 - TRAY_BASE_HEIGHT / 2;
-  trayBase.castShadow = true;
-  trayBase.receiveShadow = true;
-  trayGroup.add(trayBase);
-
-  const plateGeo = trackGeo(
-    flatRoundedRectGeometry(TRAY_WIDTH - 0.12, TRAY_DEPTH - 0.12, 0.15),
-  );
-  const felt = trackTexture(createFeltTexture(2, 1.4));
-  const plateMat = trackMat(new THREE.MeshStandardMaterial({
-    color: theme.traySurface,
-    map: felt,
-    roughness: 0.95,
-    metalness: 0,
-    envMapIntensity: 0.3,
-  }));
-  const plate = new THREE.Mesh(plateGeo, plateMat);
-  plate.receiveShadow = true;
-  plate.position.y = TRAY_PLATE_Y;
-  trayGroup.add(plate);
-
-  const wallMat = trackMat(new THREE.MeshStandardMaterial({
-    color: theme.trayRim,
-    roughness: 0.5,
-    metalness: 0.04,
-    envMapIntensity: 0.75,
-  }));
-  const wallY = TRAY_PLATE_Y - 0.001 + TRAY_WALL_HEIGHT / 2;
-  const wallRadius = Math.min(0.032, TRAY_WALL_HEIGHT * 0.32);
-  const longWallGeo = trackGeo(new RoundedBoxGeometry(
-    TRAY_WIDTH,
-    TRAY_WALL_HEIGHT,
-    TRAY_WALL_THICKNESS,
+  const rimY = FLOOR_Y + RIM_HEIGHT / 2;
+  const rimRadius = Math.min(0.03, RIM_HEIGHT * 0.4);
+  const longRimGeo = trackGeo(new RoundedBoxGeometry(
+    TABLE_WIDTH,
+    RIM_HEIGHT,
+    RIM_THICKNESS,
     4,
-    wallRadius,
+    rimRadius,
   ));
-  const shortWallGeo = trackGeo(new RoundedBoxGeometry(
-    TRAY_WALL_THICKNESS,
-    TRAY_WALL_HEIGHT,
-    TRAY_DEPTH - TRAY_WALL_THICKNESS * 2 + 0.01,
+  const shortRimGeo = trackGeo(new RoundedBoxGeometry(
+    RIM_THICKNESS,
+    RIM_HEIGHT,
+    TABLE_DEPTH - RIM_THICKNESS * 2 + 0.01,
     4,
-    wallRadius,
+    rimRadius,
   ));
   for (const side of [-1, 1]) {
-    const longWall = new THREE.Mesh(longWallGeo, wallMat);
-    longWall.position.set(0, wallY, side * (TRAY_DEPTH / 2 - TRAY_WALL_THICKNESS / 2));
-    longWall.castShadow = true;
-    longWall.receiveShadow = true;
-    trayGroup.add(longWall);
+    const longRim = new THREE.Mesh(longRimGeo, rimMat);
+    longRim.position.set(0, rimY, side * (TABLE_DEPTH / 2 - RIM_THICKNESS / 2));
+    longRim.castShadow = true;
+    longRim.receiveShadow = true;
+    trayGroup.add(longRim);
 
-    const shortWall = new THREE.Mesh(shortWallGeo, wallMat);
-    shortWall.position.set(side * (TRAY_WIDTH / 2 - TRAY_WALL_THICKNESS / 2), wallY, 0);
-    shortWall.castShadow = true;
-    shortWall.receiveShadow = true;
-    trayGroup.add(shortWall);
+    const shortRim = new THREE.Mesh(shortRimGeo, rimMat);
+    shortRim.position.set(side * (TABLE_WIDTH / 2 - RIM_THICKNESS / 2), rimY, 0);
+    shortRim.castShadow = true;
+    shortRim.receiveShadow = true;
+    trayGroup.add(shortRim);
   }
   scene.add(trayGroup);
 
@@ -709,6 +673,7 @@ export function createDiceScene(
       }
     }
 
+    group.scale.setScalar((DIE_HALF_SIZE * 2) / 0.98);
     group.visible = false;
     scene.add(group);
 
@@ -722,7 +687,7 @@ export function createDiceScene(
       }),
     );
     const shadow = new THREE.Mesh(dieShadowGeo, shadowMat);
-    shadow.position.y = TRAY_PLATE_Y + 0.004;
+    shadow.position.y = FLOOR_Y + 0.004;
     shadow.visible = false;
     shadow.renderOrder = 1;
     scene.add(shadow);
@@ -745,9 +710,9 @@ export function createDiceScene(
   // authoritative faces, with no guided correction at the end.
   const sim = new DiceRollSim({
     layout: {
-      floorY: TRAY_PLATE_Y,
-      innerHalfX: TRAY_WIDTH / 2 - TRAY_WALL_THICKNESS,
-      innerHalfZ: TRAY_DEPTH / 2 - TRAY_WALL_THICKNESS,
+      floorY: FLOOR_Y,
+      innerHalfX: PLAY_HALF_X,
+      innerHalfZ: PLAY_HALF_Z,
       dieHalf: DIE_HALF_SIZE,
       baseSeparation: DIE_SEPARATION,
     },
@@ -942,7 +907,7 @@ export function createDiceScene(
     );
     // Keep soft Cannon contacts from visibly sinking a corner into the felt.
     getDieHalfExtents(rt.group.quaternion, halfExtentsA);
-    rt.group.position.y = Math.max(rt.group.position.y, TRAY_PLATE_Y + halfExtentsA.y);
+    rt.group.position.y = Math.max(rt.group.position.y, FLOOR_Y + halfExtentsA.y);
     applyDieShadow(rt);
   }
 
@@ -979,7 +944,7 @@ export function createDiceScene(
     const spread = 1 + lift * 0.55;
     rt.shadow.position.x = rt.group.position.x - lift * 0.3;
     rt.shadow.position.z = rt.group.position.z - lift * 0.22;
-    rt.shadow.scale.set(0.92 * spread, 1, 0.92 * spread);
+    rt.shadow.scale.set(0.76 * spread, 1, 0.76 * spread);
     rt.shadowMat.opacity = Math.max(0.08, 0.3 - lift * 0.15);
   }
 
@@ -1040,7 +1005,7 @@ export function createDiceScene(
       strongest.kind === 'die' ? 1.15 : strongest.kind === 'wall' ? 0.9 : 0.58;
     const kick = Math.min(1.2, 0.2 + strongest.strength * factor);
     triggerTrayKick(now, kick, 190 + strongest.strength * 90);
-    triggerCameraKick(now, kick, strongest.x / 1.21);
+    triggerCameraKick(now, kick, strongest.x / PLAY_HALF_X);
   }
 
   function applyDieColors(
@@ -1095,9 +1060,7 @@ export function createDiceScene(
   function refreshPalette(): void {
     tableSlabMat.color.copy(theme.tableRim);
     tableMat.color.copy(theme.tableSurface);
-    trayBaseMat.color.copy(theme.trayRim);
-    wallMat.color.copy(theme.trayRim);
-    plateMat.color.copy(theme.traySurface);
+    rimMat.color.copy(theme.trayRim);
     const dark = document.documentElement.classList.contains('dark');
     dropShadowMat.opacity = dark ? 0.56 : 0.34;
     scene.environmentIntensity = dark ? 0.46 : 0.52;
