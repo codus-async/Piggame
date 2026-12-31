@@ -405,6 +405,26 @@ describe('authoritative room flow', () => {
     b.socket.close();
   });
 
+  it('applies a roll only once when the same requestId is sent twice', async () => {
+    const { a, b } = await createStartedRoom();
+
+    a.socket.send({ type: 'roll', requestId: 'dup-roll-1' });
+    const rolled = await a.socket.nextType(
+      'state',
+      message => message.snapshot.match.stats.rolls === 1,
+    );
+
+    // A duplicated/retried message must not roll again; the server answers
+    // with the current state at the same revision.
+    a.socket.send({ type: 'roll', requestId: 'dup-roll-1' });
+    const replayed = await a.socket.nextType('state');
+    expect(replayed.snapshot.match.stats.rolls).toBe(1);
+    expect(replayed.snapshot.revision).toBe(rolled.snapshot.revision);
+
+    a.socket.close();
+    b.socket.close();
+  });
+
   it('keeps seats distinguishable when a guest joins with the host name', async () => {
     const code = await createRoom({ timerEnabled: false });
     const a = await join(code, GUEST_A, 'Ada');
