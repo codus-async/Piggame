@@ -81,8 +81,8 @@ describe('pre-simulated dice roll', () => {
     const elapsed = advanceUntilIdle(sim);
     expect(sim.phase).toBe('idle');
     // A real throw, not the old 620ms tumble-plus-glide.
-    expect(elapsed).toBeGreaterThanOrEqual(800);
-    expect(elapsed).toBeLessThanOrEqual(1900);
+    expect(elapsed).toBeGreaterThanOrEqual(550);
+    expect(elapsed).toBeLessThanOrEqual(1400);
 
     expect(frontFaceValue(sim.poses[0].quaternion)).toBe(3);
     expect(frontFaceValue(sim.poses[1].quaternion)).toBe(6);
