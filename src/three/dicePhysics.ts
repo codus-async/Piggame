@@ -60,11 +60,11 @@ export const MIN_TUMBLE_MS = 850;
 export const SETTLE_MS = ROLL_SETTLE_MS;
 
 const DEFAULT_LAYOUT: DicePhysicsLayout = {
-  floorY: -0.55,
-  innerHalfX: 1.21,
-  innerHalfZ: 0.86,
-  dieHalf: 0.49,
-  baseSeparation: 0.61,
+  floorY: -0.588,
+  innerHalfX: 1.98,
+  innerHalfZ: 0.9,
+  dieHalf: 0.4,
+  baseSeparation: 0.52,
 };
 
 const FIXED_STEP = 1 / 60;
@@ -87,7 +87,7 @@ const WALL_RESTITUTION = 0.45;
 const DIE_FRICTION = 0.25;
 const DIE_RESTITUTION = 0.4;
 
-const SPREAD_ANGLE = 0.3;
+const SPREAD_ANGLE = 0.45;
 const KEEPALIVE_INTERVAL_MS = 320;
 const KEEPALIVE_AFTER_MS = 1000;
 
@@ -709,7 +709,7 @@ export class DiceRollSim {
       const pose = this.poses[i];
       const angle =
         baseAngle + (count > 1 ? (i === 0 ? 1 : -1) * SPREAD_ANGLE * splaySign : 0);
-      const speed = 1.6 + power * 1.0;
+      const speed = 2.5 + power * 1.5;
       const lift = 3.1 + power * 0.9;
       states.push({
         position: {

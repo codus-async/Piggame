@@ -6,10 +6,10 @@ import {
 } from '../../src/three/dicePhysics';
 
 const IDENTITY: SimQuat = { x: 0, y: 0, z: 0, w: 1 };
-const FLOOR_Y = -0.55;
-const DIE_HALF = 0.49;
+const FLOOR_Y = -0.588;
+const DIE_HALF = 0.4;
 const REST_Y = FLOOR_Y + DIE_HALF;
-const BASE_XS = [-0.61, 0.61] as const;
+const BASE_XS = [-0.52, 0.52] as const;
 const STEP = 1 / 60;
 
 /** Canonical orientation showing `value` toward the camera, as in the scene. */
@@ -88,8 +88,8 @@ describe('pre-simulated dice roll', () => {
     expect(frontFaceValue(sim.poses[1].quaternion)).toBe(6);
     for (let i = 0; i < 2; i += 1) {
       expect(sim.poses[i].position.y).toBeCloseTo(REST_Y, 1);
-      expect(Math.abs(sim.poses[i].position.x)).toBeLessThanOrEqual(1.21);
-      expect(Math.abs(sim.poses[i].position.z)).toBeLessThanOrEqual(0.86);
+      expect(Math.abs(sim.poses[i].position.x)).toBeLessThanOrEqual(1.98);
+      expect(Math.abs(sim.poses[i].position.z)).toBeLessThanOrEqual(0.9);
     }
   });
 
