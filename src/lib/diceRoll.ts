@@ -1,13 +1,14 @@
 /**
  * Local rolls pause before applying the authoritative result so the 3D dice
- * finish their bounce and the landing sound / score update line up with the
- * settle animation. The 3D scene uses the same value as its minimum tumble
- * time, so local and online rolls feel equally snappy.
+ * can tumble, bounce and settle naturally — roughly the duration of a real
+ * throw, like the dice in mobile Ludo games. The 3D scene pre-simulates the
+ * throw to land on the result faces within about this window, so the landing
+ * sound and score update line up with the dice coming to rest.
  */
-export const ROLL_ANIMATION_MS = 400;
+export const ROLL_ANIMATION_MS = 1200;
 
-/** Guided landing duration after the result (or live tap) arrives. */
-export const ROLL_SETTLE_MS = 220;
+/** Guided glide duration for idle changes (Undo, New Game) and rare fallbacks. */
+export const ROLL_SETTLE_MS = 260;
 
 /** Screen-space flick direction (right and down are positive). */
 export interface DiceRollDirection {

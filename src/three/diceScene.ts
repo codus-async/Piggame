@@ -19,6 +19,12 @@ export interface DiceScenePlayer {
 export interface DiceSceneState {
   dice: DiceSceneDie[];
   rolling: boolean;
+  /**
+   * Authoritative result faces when known before the throw starts (local
+   * rolls), so the physics can pre-simulate a natural landing on them.
+   * Null while an online result is still in flight.
+   */
+  targetValues?: (number | null)[] | null;
   /** Increments on every throw (human, AI or online) to trigger a physics roll. */
   rollSeq: number;
   rollStrength: number;
@@ -735,8 +741,8 @@ export function createDiceScene(
   }
 
   // Cannon drives the tumble, wall hits, die-on-die collisions and bounces.
-  // The guide only takes over for the final short landing so the engine's
-  // authoritative face is always shown.
+  // Throws are pre-simulated so the dice settle naturally on the engine's
+  // authoritative faces, with no guided correction at the end.
   const sim = new DiceRollSim({
     layout: {
       floorY: TRAY_PLATE_Y,
@@ -1362,7 +1368,7 @@ export function createDiceScene(
 
     if (updateCameraKick(now)) active = true;
 
-    // Real rigid-body tumble, wall/die collisions and guided landing.
+    // Real rigid-body tumble and pre-simulated natural landing.
     if (sim.phase !== 'idle') {
       sim.step(dt);
       for (let i = 0; i < diceRts.length; i += 1) {
@@ -1483,16 +1489,28 @@ export function createDiceScene(
       : rolling;
     const stoppedRoll = !rolling && prevRolling;
     const startQuats = (): [SimQuat, SimQuat] => [
-      toSimQuat(diceRts[0].targetQuat),
-      toSimQuat(diceRts[1].targetQuat),
+      // Throw from the orientation the dice actually rest in, so there is
+      // no visible snap back to a canonical pose at launch.
+      toSimQuat(diceRts[0].group.quaternion),
+      toSimQuat(diceRts[1].group.quaternion),
     ];
     const launchRoll = (): void => {
+      // Local rolls know the result at launch; remote online rolls arrive
+      // with it. Only an own online roll starts without targets.
+      const knownValues = state.targetValues ??
+        (!rolling ? dice.map(die => die.value) : null);
+      const targetQuats = knownValues?.some(value => value !== null)
+        ? knownValues
+            .slice(0, count)
+            .map(value => toSimQuat(FACE_TO_QUATERNION[value ?? 5]))
+        : undefined;
       sim.launch({
         count,
         baseXs,
         startQuats: startQuats(),
         strength: state.rollStrength,
         direction: state.rollDirection,
+        targetQuats,
       });
       needsAnimation = true;
     };
@@ -1518,10 +1536,10 @@ export function createDiceScene(
         diceTargetValue(dice[0]),
         diceTargetValue(dice[1]),
       ];
-      if (sim.phase === 'tumbling' || sim.phase === 'settling') {
-        // The result is known (or changed mid-landing): hand the authoritative
-        // faces to the guided landing; physics keeps tumbling until the
-        // minimum tumble time has elapsed.
+      if (sim.phase !== 'idle') {
+        // The result is known (or changed mid-roll): hand the authoritative
+        // faces to the sim, which pre-simulates a natural landing from
+        // wherever the dice currently are.
         sim.setTargets(targets);
         needsAnimation = true;
       } else {

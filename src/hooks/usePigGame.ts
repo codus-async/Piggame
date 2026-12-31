@@ -19,6 +19,10 @@ export interface UsePigGameOptions {
 export function usePigGame({ paused }: UsePigGameOptions) {
   const [state, dispatch] = useReducer(localGameReducer, null, () => loadLocalState());
   const [isRolling, setIsRolling] = useState(false);
+  // Result faces of the in-flight local roll. The UI keeps them hidden until
+  // the throw settles, but the 3D scene gets them at launch so it can
+  // pre-simulate a natural landing on exactly those faces.
+  const [pendingDice, setPendingDice] = useState<number[] | null>(null);
   // Monotonic counter so the 3D scene can start a physics roll for every throw
   // (human or AI), even if the result arrives before a frame renders.
   const [rollSeq, setRollSeq] = useState(0);
@@ -64,6 +68,7 @@ export function usePigGame({ paused }: UsePigGameOptions) {
       rollTimerRef.current = null;
     }
     setIsRolling(false);
+    setPendingDice(null);
   }, []);
 
   useEffect(() => {
@@ -88,6 +93,7 @@ export function usePigGame({ paused }: UsePigGameOptions) {
     const delay = prefersReducedMotion() ? 0 : ROLL_ANIMATION_MS;
 
     sfx.roll();
+    setPendingDice(finalDice);
     setIsRolling(true);
     setRollSeq(nextRollSequence());
     dispatch({ type: 'ROLL_START', now: Date.now() });
@@ -96,6 +102,7 @@ export function usePigGame({ paused }: UsePigGameOptions) {
       rollTimerRef.current = null;
       if (token !== rollTokenRef.current) return;
       setIsRolling(false);
+      setPendingDice(null);
       dispatch({ type: 'ROLL_RESOLVE', dice: finalDice, now: Date.now() });
     }, delay);
   }, []);
@@ -272,6 +279,7 @@ export function usePigGame({ paused }: UsePigGameOptions) {
     activeSeat,
     aiTurn,
     isRolling,
+    pendingDice,
     rollSeq,
     canRoll,
     canHold,

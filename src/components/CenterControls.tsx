@@ -27,6 +27,8 @@ interface CenterControlsProps {
   canUndo: boolean;
   undoVisible: boolean;
   rolling: boolean;
+  /** Result faces known at launch (local rolls), for physics pre-simulation. */
+  rollTargetValues?: number[] | null;
   /** Increments for every roll so the 3D dice start physics even on fast replies. */
   rollSeq: number;
   players: [Dice3DPlayer, Dice3DPlayer];
@@ -50,6 +52,7 @@ export function CenterControls({
   canUndo,
   undoVisible,
   rolling,
+  rollTargetValues,
   rollSeq,
   players,
   targetScore,
@@ -175,6 +178,7 @@ export function CenterControls({
         <Dice3DStage
           dice={dice}
           rolling={rolling}
+          targetValues={rollTargetValues}
           rollSeq={rollSeq}
           rollStrength={rollStrength}
           rollDirection={rollDirection}
