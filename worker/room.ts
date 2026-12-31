@@ -55,6 +55,12 @@ interface PersistedRoom {
   rematchVotes: [boolean, boolean];
   turnEndsAt: number | null;
   emptySince: number | null;
+  /**
+   * Last successfully applied roll/hold requestId per seat. A retried or
+   * duplicated action message with the same requestId is answered with the
+   * current state instead of being applied a second time.
+   */
+  lastActionRequestIds: [string | null, string | null];
 }
 
 interface SocketAttachment {
@@ -158,6 +164,12 @@ export class RoomDurableObject extends DurableObject<Env> {
     try {
       const parsed = JSON.parse(raw) as PersistedRoom;
       if (!parsed || typeof parsed.code !== 'string' || !parsed.match) return null;
+      // Rooms persisted before idempotency tracking have no such field.
+      const lastIds = parsed.lastActionRequestIds;
+      parsed.lastActionRequestIds = [
+        typeof lastIds?.[0] === 'string' ? lastIds[0] : null,
+        typeof lastIds?.[1] === 'string' ? lastIds[1] : null,
+      ];
       return parsed;
     } catch {
       return null;
@@ -375,6 +387,7 @@ export class RoomDurableObject extends DurableObject<Env> {
       rematchVotes: [false, false],
       turnEndsAt: null,
       emptySince: now,
+      lastActionRequestIds: [null, null],
     };
     this.room = room;
     this.saveRoom(room);
@@ -405,7 +418,6 @@ export class RoomDurableObject extends DurableObject<Env> {
     if (room.seats[0]?.guestId === message.guestId) seat = 0;
     else if (room.seats[1]?.guestId === message.guestId) seat = 1;
 
-    let started = false;
     if (seat === null) {
       if (room.seats[1] === null && room.status === 'waiting') {
         seat = 1;
@@ -425,7 +437,6 @@ export class RoomDurableObject extends DurableObject<Env> {
         room.status = 'playing';
         room.rematchVotes = [false, false];
         this.resetTurnTimer(room, now);
-        started = true;
       } else {
         this.sendFatal(ws, 'ROOM_FULL', errorMessage('ROOM_FULL'), 4003);
         return;
@@ -458,12 +469,9 @@ export class RoomDurableObject extends DurableObject<Env> {
     this.saveRoom(room);
 
     this.send(ws, { type: 'welcome', seat, snapshot: this.snapshot(room) });
-    if (started) {
-      this.broadcast(room, ws);
-    } else {
-      // Reconnect: refresh presence for the other seat without changing state.
-      this.broadcast(room, ws);
-    }
+    // Whether the game just started or this is a reconnect, the other seat
+    // needs the refreshed presence/state.
+    this.broadcast(room, ws);
     await this.scheduleAlarm(room);
   }
 
@@ -474,6 +482,12 @@ export class RoomDurableObject extends DurableObject<Env> {
     action: 'roll' | 'hold',
     requestId: string,
   ): Promise<void> {
+    // Idempotency: a duplicated/retried message for an action that was
+    // already applied gets the current state back, never a second roll/hold.
+    if (room.lastActionRequestIds[seat] === requestId) {
+      this.send(ws, { type: 'state', snapshot: this.snapshot(room) });
+      return;
+    }
     if (room.status === 'finished' || room.match.phase === 'finished') {
       this.sendError(ws, 'GAME_FINISHED', { requestId });
       return;
@@ -512,6 +526,7 @@ export class RoomDurableObject extends DurableObject<Env> {
     }
 
     this.finishAction(room, now);
+    room.lastActionRequestIds[seat] = requestId;
     room.revision += 1;
     this.saveRoom(room);
     // Broadcast before awaiting alarm storage so players do not wait on an
@@ -538,6 +553,7 @@ export class RoomDurableObject extends DurableObject<Env> {
       room.match = createRematch(room.match, now);
       room.status = 'playing';
       room.rematchVotes = [false, false];
+      room.lastActionRequestIds = [null, null];
       this.resetTurnTimer(room, now);
     }
     room.revision += 1;
@@ -613,7 +629,7 @@ export class RoomDurableObject extends DurableObject<Env> {
       this.sendError(ws, 'BAD_MESSAGE', { message: 'Messages must be JSON text.' });
       return;
     }
-    if (message.length > MAX_MESSAGE_BYTES) {
+    if (new TextEncoder().encode(message).length > MAX_MESSAGE_BYTES) {
       this.sendError(ws, 'BAD_MESSAGE', { message: 'Message is too large.' });
       return;
     }

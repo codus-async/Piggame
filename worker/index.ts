@@ -4,12 +4,26 @@ import {
   normalizeRoomCode,
   parseCreateRoomRequest,
 } from '../shared/protocol';
+import { SlidingWindowRateLimiter } from './rateLimit';
 import { RoomDurableObject, type Env } from './room';
 
 export { RoomDurableObject };
 
 const CODE_ATTEMPTS = 8;
 const MAX_CREATE_BODY_BYTES = 4096;
+
+// Per-isolate, best-effort limits (see rateLimit.ts). Generous enough that
+// normal play and reconnects never trip them.
+const createRoomLimiter = new SlidingWindowRateLimiter(30, 10 * 60 * 1000);
+const socketLimiter = new SlidingWindowRateLimiter(120, 60 * 1000);
+
+function clientKey(request: Request): string {
+  return (
+    request.headers.get('cf-connecting-ip') ??
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
+    'unknown'
+  );
+}
 
 interface WorkerEnv extends Env {
   ALLOWED_ORIGINS?: string;
@@ -56,13 +70,20 @@ function preflight(request: Request, env: WorkerEnv): Response {
   return new Response(null, { status: 204, headers });
 }
 
-function json(body: unknown, status = 200): Response {
+function json(body: unknown, status = 200, extraHeaders: HeadersInit = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
+      ...extraHeaders,
     },
+  });
+}
+
+function tooManyRequests(): Response {
+  return json({ error: 'Too many requests. Please wait a moment and try again.' }, 429, {
+    'retry-after': '60',
   });
 }
 
@@ -79,15 +100,16 @@ export function generateRoomCode(): string {
 
 async function readJsonBody(request: Request): Promise<unknown> {
   try {
-    const text = await request.text();
-    if (text.length > MAX_CREATE_BODY_BYTES) return null;
-    return JSON.parse(text) as unknown;
+    const buffer = await request.arrayBuffer();
+    if (buffer.byteLength > MAX_CREATE_BODY_BYTES) return null;
+    return JSON.parse(new TextDecoder().decode(buffer)) as unknown;
   } catch {
     return null;
   }
 }
 
 async function handleCreateRoom(request: Request, env: WorkerEnv): Promise<Response> {
+  if (!createRoomLimiter.allow(clientKey(request))) return tooManyRequests();
   const parsed = parseCreateRoomRequest(await readJsonBody(request));
   if (!parsed) {
     return json({ error: 'Invalid room request. Check your name and game settings.' }, 400);
@@ -133,6 +155,7 @@ async function handleRoomSocket(
   if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
     return json({ error: 'WebSocket upgrade required.' }, 426);
   }
+  if (!socketLimiter.allow(clientKey(request))) return tooManyRequests();
   try {
     return await env.ROOMS.getByName(code).fetch(request);
   } catch (error) {
