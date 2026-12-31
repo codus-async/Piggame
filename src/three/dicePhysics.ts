@@ -55,7 +55,7 @@ export interface LaunchOptions {
 }
 
 /** Shortest natural roll we accept from the pre-simulation search. */
-export const MIN_TUMBLE_MS = 850;
+export const MIN_TUMBLE_MS = 600;
 /** Guided glide duration, only used for idle changes and rare fallbacks. */
 export const SETTLE_MS = ROLL_SETTLE_MS;
 
@@ -77,11 +77,11 @@ const MAX_ELAPSED_DT = 0.25;
 // ice: the felt grips (high friction), bounces die quickly (low restitution),
 // and gravity is scaled to the tray so arcs and clatter read at tabletop
 // speed. Energy drains through contact, the way a real throw settles.
-const GRAVITY = 18;
-const LINEAR_DAMPING = 0.06;
-const ANGULAR_DAMPING = 0.04;
+const GRAVITY = 28;
+const LINEAR_DAMPING = 0.12;
+const ANGULAR_DAMPING = 0.07;
 const FLOOR_FRICTION = 0.18;
-const FLOOR_RESTITUTION = 0.45;
+const FLOOR_RESTITUTION = 0.32;
 const WALL_FRICTION = 0.2;
 const WALL_RESTITUTION = 0.45;
 const DIE_FRICTION = 0.25;
@@ -97,9 +97,9 @@ const WALL_HEIGHT = 1.2;
 // Pre-simulation attempts, used to pick a throw with a natural duration and
 // a clean rest. The authoritative faces are guaranteed by the orientation
 // offset described in planReplay, not by searching for a lucky landing.
-const MAX_ATTEMPTS = 10;
+const MAX_ATTEMPTS = 5;
 const MAX_ATTEMPT_MS = 1900;
-const PREFERRED_ROLL_MS: readonly [number, number] = [900, 1500];
+const PREFERRED_ROLL_MS: readonly [number, number] = [650, 1000];
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
@@ -204,7 +204,7 @@ function createWorld(layout: DicePhysicsLayout): WorldRig {
   world.quatNormalizeFast = false;
   world.quatNormalizeSkip = 0;
   const solver = world.solver as CANNON.GSSolver;
-  solver.iterations = 8;
+  solver.iterations = 6;
   solver.tolerance = 0.001;
 
   const dieMat = new CANNON.Material('die');
@@ -469,6 +469,12 @@ export class DiceRollSim {
   private scoopInitial: BodyState[] | null = null;
   private scoopElapsedMs = 0;
 
+  // Reused headless rig for pre-simulation attempts (allocating a fresh
+  // cannon world per attempt caused a visible hitch at launch).
+  private attemptRig: WorldRig | null = null;
+  private attemptBodyInWorld: [boolean, boolean] = [false, false];
+  private attemptStepImpacts = new Map<string, SimImpact>();
+
   private pendingImpacts: SimImpact[] = [];
   private stepImpacts = new Map<string, SimImpact>();
 
@@ -649,7 +655,7 @@ export class DiceRollSim {
     this.elapsedMs += elapsedDt * 1000;
     if (this.scoopInitial && this.scoopFrom) {
       this.scoopElapsedMs += elapsedDt * 1000;
-      const t = clamp(this.scoopElapsedMs / 100, 0, 1);
+      const t = clamp(this.scoopElapsedMs / 70, 0, 1);
       const eased = 1 - Math.pow(1 - t, 2);
       for (let i = 0; i < this._activeCount; i += 1) {
         const from = this.scoopFrom[i];
@@ -710,7 +716,7 @@ export class DiceRollSim {
       const angle =
         baseAngle + (count > 1 ? (i === 0 ? 1 : -1) * SPREAD_ANGLE * splaySign : 0);
       const speed = 2.5 + power * 1.5;
-      const lift = 3.1 + power * 0.9;
+      const lift = 2.6 + power * 0.7;
       states.push({
         position: {
           x: pose.position.x,
@@ -876,7 +882,7 @@ export class DiceRollSim {
       // Scoop: lift the dice from rest into the throw over ~100ms, turning
       // them in hand, instead of teleporting to the release height.
       const scoopFrames: Array<[SimPose, SimPose]> = [];
-      const scoopSteps = 6;
+      const scoopSteps = 4;
       for (let step = 0; step < scoopSteps; step += 1) {
         const t = step / scoopSteps;
         const eased = 1 - Math.pow(1 - t, 2);
@@ -920,20 +926,32 @@ export class DiceRollSim {
   }
 
   private simulateAttempt(states: BodyState[], record = true): AttemptResult {
-    const rig = createWorld(this.layout);
+    if (!this.attemptRig) {
+      this.attemptRig = createWorld(this.layout);
+      const rig = this.attemptRig;
+      rig.bodies.forEach((body, index) => {
+        body.addEventListener('collide', (event: unknown) => {
+          this.handleCollision(rig, index, event as CollisionEvent, this.attemptStepImpacts);
+        });
+      });
+    }
+    const rig = this.attemptRig;
     const count = this._activeCount;
     const impacts: TimedImpact[] = [];
-    const stepImpacts = new Map<string, SimImpact>();
+    const stepImpacts = this.attemptStepImpacts;
     let clockMs = 0;
 
     rig.bodies.forEach((body, index) => {
       if (index < count) {
-        rig.world.addBody(body);
+        if (!this.attemptBodyInWorld[index]) {
+          rig.world.addBody(body);
+          this.attemptBodyInWorld[index] = true;
+        }
         applyBodyState(body, states[index]);
+      } else if (this.attemptBodyInWorld[index]) {
+        rig.world.removeBody(body);
+        this.attemptBodyInWorld[index] = false;
       }
-      body.addEventListener('collide', (event: unknown) => {
-        this.handleCollision(rig, index, event as CollisionEvent, stepImpacts);
-      });
     });
 
     const frameOf = (): [SimPose, SimPose] => {
@@ -971,12 +989,12 @@ export class DiceRollSim {
       if (record) frames.push(frameOf());
 
       const calm = rig.bodies.slice(0, count).every(body =>
-        body.velocity.length() < 0.1 &&
-        body.angularVelocity.length() < 0.35 &&
+        body.velocity.length() < 0.14 &&
+        body.angularVelocity.length() < 0.5 &&
         Math.abs(body.position.y - this.restY) < 0.045,
       );
       calmSteps = calm ? calmSteps + 1 : 0;
-      if (calmSteps >= 8 && clockMs > 420) {
+      if (calmSteps >= 5 && clockMs > 380) {
         rested = true;
         break;
       }

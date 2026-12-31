@@ -5,7 +5,7 @@
  * throw to land on the result faces within about this window, so the landing
  * sound and score update line up with the dice coming to rest.
  */
-export const ROLL_ANIMATION_MS = 1200;
+export const ROLL_ANIMATION_MS = 950;
 
 /** Guided glide duration for idle changes (Undo, New Game) and rare fallbacks. */
 export const ROLL_SETTLE_MS = 260;

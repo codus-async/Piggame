@@ -435,7 +435,7 @@ export function createDiceScene(
   const key = new THREE.DirectionalLight(0xfff4e6, 2.3);
   key.position.set(2.9, 4.8, 3.7);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.mapSize.set(768, 768);
   key.shadow.camera.left = -3.4;
   key.shadow.camera.right = 3.4;
   key.shadow.camera.top = 2.6;
@@ -579,15 +579,15 @@ export function createDiceScene(
   scene.add(trayGroup);
 
   // Shared geometry and materials for two softly rounded dice.
-  const dieGeo = trackGeo(new RoundedBoxGeometry(0.98, 0.98, 0.98, 6, 0.11));
+  const dieGeo = trackGeo(new RoundedBoxGeometry(0.98, 0.98, 0.98, 4, 0.11));
   // Slightly raised, soft-edged pips catch a highlight of their own instead
   // of reading as flat printed circles at glancing angles.
-  const pipGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.068, 0.016, 18));
+  const pipGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.068, 0.016, 14));
   pipGeo.rotateX(Math.PI / 2);
-  const onePipGeo = trackGeo(new THREE.CylinderGeometry(0.075, 0.084, 0.016, 20));
+  const onePipGeo = trackGeo(new THREE.CylinderGeometry(0.075, 0.084, 0.016, 16));
   onePipGeo.rotateX(Math.PI / 2);
-  const pipRimGeo = trackGeo(new THREE.RingGeometry(0.064, 0.088, 22));
-  const onePipRimGeo = trackGeo(new THREE.RingGeometry(0.08, 0.104, 22));
+  const pipRimGeo = trackGeo(new THREE.RingGeometry(0.064, 0.088, 18));
+  const onePipRimGeo = trackGeo(new THREE.RingGeometry(0.08, 0.104, 18));
   const dieShadowGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
   dieShadowGeo.rotateX(-Math.PI / 2);
   const dieShadowTexture = trackTexture(createDieShadowTexture());
@@ -1292,7 +1292,7 @@ export function createDiceScene(
     const parent = canvas.parentElement ?? canvas;
     const width = Math.max(1, parent.clientWidth);
     const height = Math.max(1, parent.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
