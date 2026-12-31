@@ -1,18 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import {
   DiceRollSim,
-  MIN_TUMBLE_MS,
-  SETTLE_MS,
+  frontFaceValue,
   type SimQuat,
 } from '../../src/three/dicePhysics';
 
 const IDENTITY: SimQuat = { x: 0, y: 0, z: 0, w: 1 };
-const QUARTER_TURN: SimQuat = { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 };
 const FLOOR_Y = -0.55;
 const DIE_HALF = 0.49;
 const REST_Y = FLOOR_Y + DIE_HALF;
 const BASE_XS = [-0.61, 0.61] as const;
 const STEP = 1 / 60;
+
+/** Canonical orientation showing `value` toward the camera, as in the scene. */
+function quatForFace(value: number): SimQuat {
+  const s = Math.SQRT1_2;
+  switch (value) {
+    case 1:
+      return { x: 0, y: 0, z: 0, w: 1 };
+    case 6:
+      return { x: 0, y: 1, z: 0, w: 0 };
+    case 2:
+      return { x: 0, y: -s, z: 0, w: s };
+    case 5:
+      return { x: 0, y: s, z: 0, w: s };
+    case 3:
+      return { x: s, y: 0, z: 0, w: s };
+    default:
+      return { x: -s, y: 0, z: 0, w: s };
+  }
+}
 
 function seededRandom(seed: number): () => number {
   let state = seed >>> 0;
@@ -22,15 +39,7 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-function verticalExtentFactor(q: SimQuat): number {
-  const { x, y, z, w } = q;
-  const xy = 2 * (x * y + w * z);
-  const yy = 1 - 2 * (x * x + z * z);
-  const zy = 2 * (y * z - w * x);
-  return Math.abs(xy) + Math.abs(yy) + Math.abs(zy);
-}
-
-function advanceUntilIdle(sim: DiceRollSim, limitMs = 2500): number {
+function advanceUntilIdle(sim: DiceRollSim, limitMs = 4000): number {
   let elapsed = 0;
   while (sim.phase !== 'idle' && elapsed < limitMs) {
     sim.step(STEP);
@@ -39,144 +48,115 @@ function advanceUntilIdle(sim: DiceRollSim, limitMs = 2500): number {
   return elapsed;
 }
 
-function expectQuat(actual: SimQuat, expected: SimQuat): void {
-  expect(actual.x).toBeCloseTo(expected.x, 5);
-  expect(actual.y).toBeCloseTo(expected.y, 5);
-  expect(actual.z).toBeCloseTo(expected.z, 5);
-  expect(actual.w).toBeCloseTo(expected.w, 5);
+function launchWithTargets(
+  seed: number,
+  values: number[],
+  direction = { x: 0, y: -1 },
+): DiceRollSim {
+  const count = (values.length > 1 ? 2 : 1) as 1 | 2;
+  const sim = new DiceRollSim({ random: seededRandom(seed) });
+  sim.snapToRest(count, BASE_XS, [IDENTITY, IDENTITY]);
+  sim.launch({
+    count,
+    baseXs: BASE_XS,
+    startQuats: [IDENTITY, IDENTITY],
+    strength: 0.9,
+    direction,
+    targetQuats: values.map(quatForFace),
+  });
+  return sim;
 }
 
-describe('cannon-es dice roll simulation', () => {
-  it('tumbles for the minimum time, then lands on the authored faces and slots', () => {
-    const sim = new DiceRollSim({ random: seededRandom(7) });
-    const targets = [IDENTITY, QUARTER_TURN];
-    sim.snapToRest(2, BASE_XS, [IDENTITY, IDENTITY]);
-    sim.launch({
-      count: 2,
-      baseXs: BASE_XS,
-      startQuats: [IDENTITY, IDENTITY],
-      strength: 0.9,
-      direction: { x: 0, y: -1 },
-    });
-    // An instant server/local result still waits for the minimum tumble.
-    sim.setTargets(targets);
-
-    let elapsed = 0;
-    while (sim.phase !== 'idle' && elapsed < 2000) {
-      sim.step(STEP);
-      elapsed += STEP * 1000;
-      if (elapsed < MIN_TUMBLE_MS - 40) {
-        expect(sim.phase).toBe('tumbling');
-      }
+describe('pre-simulated dice roll', () => {
+  it('maps canonical orientations to their front faces', () => {
+    for (let value = 1; value <= 6; value += 1) {
+      expect(frontFaceValue(quatForFace(value))).toBe(value);
     }
+  });
 
+  it('settles naturally on the target faces over a realistic duration', () => {
+    const sim = launchWithTargets(7, [3, 6]);
+    expect(sim.phase).toBe('replaying');
+
+    const elapsed = advanceUntilIdle(sim);
     expect(sim.phase).toBe('idle');
-    expect(sim.rollingElapsedMs).toBeGreaterThanOrEqual(MIN_TUMBLE_MS - 1);
-    expect(elapsed).toBeGreaterThanOrEqual(MIN_TUMBLE_MS + SETTLE_MS - 30);
-    expect(elapsed).toBeLessThanOrEqual(MIN_TUMBLE_MS + SETTLE_MS + 60);
+    // A real throw, not the old 620ms tumble-plus-glide.
+    expect(elapsed).toBeGreaterThanOrEqual(800);
+    expect(elapsed).toBeLessThanOrEqual(1900);
 
+    expect(frontFaceValue(sim.poses[0].quaternion)).toBe(3);
+    expect(frontFaceValue(sim.poses[1].quaternion)).toBe(6);
     for (let i = 0; i < 2; i += 1) {
-      expect(sim.poses[i].position.x).toBeCloseTo(BASE_XS[i], 5);
-      expect(sim.poses[i].position.y).toBeCloseTo(REST_Y, 5);
-      expect(sim.poses[i].position.z).toBeCloseTo(0, 5);
-      expectQuat(sim.poses[i].quaternion, targets[i]);
+      expect(sim.poses[i].position.y).toBeCloseTo(REST_Y, 1);
+      expect(Math.abs(sim.poses[i].position.x)).toBeLessThanOrEqual(1.21);
+      expect(Math.abs(sim.poses[i].position.z)).toBeLessThanOrEqual(0.86);
     }
   });
 
-  it('guides corners over the felt during landing instead of clipping through it', () => {
-    const sim = new DiceRollSim({ random: seededRandom(3) });
-    sim.snapToRest(2, BASE_XS, [IDENTITY, IDENTITY]);
-    sim.launch({
-      count: 2,
-      baseXs: BASE_XS,
-      startQuats: [IDENTITY, IDENTITY],
-      strength: 1.15,
-      direction: { x: 0.3, y: -1 },
-    });
-    sim.setTargets([QUARTER_TURN, IDENTITY]);
-
-    let settledFrames = 0;
-    let raisedOnCorner = false;
-    let elapsed = 0;
-    while (sim.phase !== 'idle' && elapsed < 2000) {
-      const wasSettling = sim.phase === 'settling';
-      sim.step(STEP);
-      elapsed += STEP * 1000;
-      // The frame that switches into settling still shows the last raw physics
-      // pose; the scene clamps that visually. Subsequent frames are guided.
-      if (sim.phase === 'settling' && !wasSettling) continue;
-      if (sim.phase === 'settling') settledFrames += 1;
-      if (sim.phase !== 'settling') continue;
-      for (let i = 0; i < 2; i += 1) {
-        const pose = sim.poses[i];
-        const minY = FLOOR_Y + DIE_HALF * verticalExtentFactor(pose.quaternion);
-        expect(pose.position.y).toBeGreaterThanOrEqual(minY - 0.001);
-        if (pose.position.y > REST_Y + 0.01) raisedOnCorner = true;
+  it('lands the requested faces across seeds and combinations', () => {
+    const combos: number[][] = [
+      [1], [6], [4],
+      [1, 1], [6, 6], [2, 5], [3, 4], [1, 6], [5, 2],
+    ];
+    let seed = 100;
+    for (const values of combos) {
+      for (let trial = 0; trial < 3; trial += 1) {
+        seed += 17;
+        const sim = launchWithTargets(seed, values, {
+          x: (trial - 1) * 0.6,
+          y: trial === 1 ? 0.4 : -1,
+        });
+        advanceUntilIdle(sim);
+        expect(sim.phase).toBe('idle');
+        values.forEach((value, i) => {
+          expect(frontFaceValue(sim.poses[i].quaternion)).toBe(value);
+        });
       }
     }
-    expect(settledFrames).toBeGreaterThan(0);
-    expect(sim.phase).toBe('idle');
-    expect(raisedOnCorner).toBe(true);
   });
 
-  it('uses the flick direction and strength for the launch velocity', () => {
-    const launch = (
-      direction: { x: number; y: number },
-      strength: number,
-      steps: number,
-    ): DiceRollSim => {
-      const sim = new DiceRollSim({ random: () => 0.5 });
-      sim.snapToRest(1, [0, 0], [IDENTITY, IDENTITY]);
-      sim.launch({
-        count: 1,
-        baseXs: [0, 0],
-        startQuats: [IDENTITY, IDENTITY],
-        strength,
-        direction,
-      });
-      for (let i = 0; i < steps; i += 1) {
-        sim.step(i === 0 ? 1 / 120 : STEP);
-      }
-      return sim;
-    };
+  it('throws from where the dice rest instead of snapping back to slots', () => {
+    const sim = launchWithTargets(21, [2, 4]);
+    advanceUntilIdle(sim);
+    const restPositions = sim.poses.map(pose => ({ ...pose.position }));
+    const restQuats = sim.poses.map(pose => ({ ...pose.quaternion }));
 
-    const up = launch({ x: 0, y: -1 }, 0.9, 3).poses[0].position;
-    const right = launch({ x: 1, y: 0 }, 0.9, 3).poses[0].position;
-    const gentle = launch({ x: 1, y: 0 }, 0.75, 1).poses[0].position;
-    const hard = launch({ x: 1, y: 0 }, 1.55, 1).poses[0].position;
-
-    expect(up.z).toBeLessThan(-0.1);
-    expect(Math.abs(up.z)).toBeGreaterThan(Math.abs(up.x) * 4);
-    expect(right.x).toBeGreaterThan(0.1);
-    expect(Math.abs(right.x)).toBeGreaterThan(Math.abs(right.z) * 4);
-    expect(hard.x).toBeGreaterThan(gentle.x + 0.004);
-  });
-
-  it('lets two dice collide and bounce off the tray walls', () => {
-    const sim = new DiceRollSim({ random: seededRandom(2) });
-    sim.snapToRest(2, BASE_XS, [IDENTITY, IDENTITY]);
     sim.launch({
       count: 2,
       baseXs: BASE_XS,
-      startQuats: [IDENTITY, IDENTITY],
+      startQuats: [restQuats[0], restQuats[1]],
       strength: 0.9,
-      direction: { x: 0, y: -1 },
+      direction: { x: 0.4, y: -1 },
+      targetQuats: [quatForFace(5), quatForFace(1)],
     });
+    // First replay frame is exactly where the dice came to rest.
+    expect(sim.poses[0].position.x).toBeCloseTo(restPositions[0].x, 5);
+    expect(sim.poses[0].position.z).toBeCloseTo(restPositions[0].z, 5);
+    expect(sim.poses[1].position.x).toBeCloseTo(restPositions[1].x, 5);
 
+    advanceUntilIdle(sim);
+    expect(frontFaceValue(sim.poses[0].quaternion)).toBe(5);
+    expect(frontFaceValue(sim.poses[1].quaternion)).toBe(1);
+  });
+
+  it('produces floor, wall and die impacts during the replay', () => {
     const kinds = { floor: 0, wall: 0, die: 0 };
-    let elapsed = 0;
-    while (elapsed < MIN_TUMBLE_MS && sim.phase === 'tumbling') {
-      sim.step(STEP);
-      elapsed += STEP * 1000;
-      for (const impact of sim.drainImpacts()) kinds[impact.kind] += 1;
+    // Impacts depend on the searched trajectory; aggregate a few seeds.
+    for (const seed of [2, 3, 5, 8, 13]) {
+      const sim = launchWithTargets(seed, [4, 2]);
+      let elapsed = 0;
+      while (sim.phase !== 'idle' && elapsed < 4000) {
+        sim.step(STEP);
+        elapsed += STEP * 1000;
+        for (const impact of sim.drainImpacts()) kinds[impact.kind] += 1;
+      }
     }
-
     expect(kinds.floor).toBeGreaterThan(0);
     expect(kinds.wall).toBeGreaterThan(0);
     expect(kinds.die).toBeGreaterThan(0);
   });
 
-  it('keeps late-arriving dice lively and then lands once the result arrives', () => {
+  it('tumbles live while the result is unknown, then lands on it', () => {
     const sim = new DiceRollSim({ random: seededRandom(11) });
     sim.snapToRest(2, BASE_XS, [IDENTITY, IDENTITY]);
     sim.launch({
@@ -186,87 +166,21 @@ describe('cannon-es dice roll simulation', () => {
       strength: 1.0,
       direction: { x: 0, y: 0.4 },
     });
-
-    for (let i = 0; i < 66; i += 1) sim.step(STEP); // ~1.1s without a result
     expect(sim.phase).toBe('tumbling');
-    expect(sim.rollingElapsedMs).toBeGreaterThan(1000);
 
-    sim.setTargets([QUARTER_TURN, IDENTITY]);
-    expect(sim.phase).toBe('settling');
-    const remaining = advanceUntilIdle(sim);
-    expect(sim.phase).toBe('idle');
-    expect(remaining).toBeGreaterThanOrEqual(SETTLE_MS - 30);
-    expect(remaining).toBeLessThanOrEqual(SETTLE_MS + 50);
-    expectQuat(sim.poses[0].quaternion, QUARTER_TURN);
-    expectQuat(sim.poses[1].quaternion, IDENTITY);
-    expect(sim.poses[0].position.x).toBeCloseTo(BASE_XS[0], 5);
-    expect(sim.poses[1].position.x).toBeCloseTo(BASE_XS[1], 5);
-  });
+    for (let i = 0; i < 36; i += 1) sim.step(STEP); // ~600ms awaiting server
+    expect(sim.phase).toBe('tumbling');
 
-  it('restarts the landing on a mid-settle retarget and handles one/two dice changes', () => {
-    const sim = new DiceRollSim({ random: seededRandom(5) });
-    sim.snapToRest(1, [0, 0], [IDENTITY, IDENTITY]);
-    sim.launch({
-      count: 1,
-      baseXs: [0, 0],
-      startQuats: [IDENTITY, IDENTITY],
-      strength: 0.85,
-      direction: { x: 1, y: 0.2 },
-    });
-    sim.setTargets([QUARTER_TURN]);
-    for (let i = 0; i < 27; i += 1) sim.step(STEP); // mid-landing
-    expect(sim.phase).toBe('settling');
-
-    sim.setTargets([IDENTITY]);
-    expect(sim.phase).toBe('settling');
+    sim.setTargets([quatForFace(6), quatForFace(3)]);
+    expect(sim.phase).toBe('replaying');
     advanceUntilIdle(sim);
     expect(sim.phase).toBe('idle');
-    expectQuat(sim.poses[0].quaternion, IDENTITY);
-    expect(sim.poses[0].position.y).toBeCloseTo(REST_Y, 5);
-
-    // Switching from one die to two while idle eases the second die into place.
-    sim.settleFromCurrent(2, BASE_XS, [QUARTER_TURN, IDENTITY]);
-    expect(sim.phase).toBe('settling');
-    advanceUntilIdle(sim);
-    expect(sim.phase).toBe('idle');
-    expect(sim.poses[0].position.x).toBeCloseTo(BASE_XS[0], 5);
-    expect(sim.poses[1].position.x).toBeCloseTo(BASE_XS[1], 5);
-    expectQuat(sim.poses[0].quaternion, QUARTER_TURN);
-    expectQuat(sim.poses[1].quaternion, IDENTITY);
+    expect(frontFaceValue(sim.poses[0].quaternion)).toBe(6);
+    expect(frontFaceValue(sim.poses[1].quaternion)).toBe(3);
   });
 
-  it('keeps the roll clock on wall time across a stalled frame', () => {
-    const sim = new DiceRollSim({ random: seededRandom(9) });
-    sim.snapToRest(1, [0, 0], [IDENTITY, IDENTITY]);
-    sim.launch({
-      count: 1,
-      baseXs: [0, 0],
-      startQuats: [IDENTITY, IDENTITY],
-      strength: 0.9,
-      direction: { x: 0, y: 0 },
-    });
-    // A result can already be attached (fast server reply) before any frame.
-    sim.setTargets([QUARTER_TURN]);
-    sim.step(0.02);
-    expect(sim.phase).toBe('tumbling');
-    expect(sim.rollingElapsedMs).toBeCloseTo(20, 3);
-
-    // A slow frame / background hiccup must not stretch the tumble far past
-    // the game's result timer.
-    sim.step(0.2);
-    expect(sim.rollingElapsedMs).toBeCloseTo(220, 3);
-    expect(sim.phase).toBe('tumbling');
-    sim.step(0.25);
-    expect(sim.rollingElapsedMs).toBeGreaterThanOrEqual(MIN_TUMBLE_MS);
-    expect(sim.phase).toBe('settling');
-    const remaining = advanceUntilIdle(sim);
-    expect(sim.phase).toBe('idle');
-    expect(remaining).toBeLessThanOrEqual(SETTLE_MS + 20);
-    expectQuat(sim.poses[0].quaternion, QUARTER_TURN);
-  });
-
-  it('re-launches cleanly while the previous roll is still landing', () => {
-    const sim = new DiceRollSim({ random: seededRandom(13) });
+  it('keeps late-arriving dice lively instead of freezing', () => {
+    const sim = new DiceRollSim({ random: seededRandom(31) });
     sim.snapToRest(1, [0, 0], [IDENTITY, IDENTITY]);
     sim.launch({
       count: 1,
@@ -275,29 +189,54 @@ describe('cannon-es dice roll simulation', () => {
       strength: 0.9,
       direction: { x: 0, y: -1 },
     });
-    sim.setTargets([QUARTER_TURN]);
-    for (let i = 0; i < 27; i += 1) sim.step(STEP);
+    for (let i = 0; i < 150; i += 1) sim.step(STEP); // 2.5s, no result yet
+    expect(sim.phase).toBe('tumbling');
+    expect(sim.rollingElapsedMs).toBeGreaterThan(2000);
+
+    sim.setTargets([quatForFace(2)]);
+    advanceUntilIdle(sim);
+    expect(sim.phase).toBe('idle');
+    expect(frontFaceValue(sim.poses[0].quaternion)).toBe(2);
+  });
+
+  it('glides into place for idle changes and mid-roll retargets', () => {
+    const sim = launchWithTargets(5, [3]);
+    for (let i = 0; i < 20; i += 1) sim.step(STEP);
+    expect(sim.phase).toBe('replaying');
+
+    // Undo-style retarget mid-roll falls back to the guided glide.
+    sim.setTargets([quatForFace(4)]);
     expect(sim.phase).toBe('settling');
+    advanceUntilIdle(sim);
+    expect(sim.phase).toBe('idle');
+    expect(frontFaceValue(sim.poses[0].quaternion)).toBe(4);
+    expect(sim.poses[0].position.x).toBeCloseTo(BASE_XS[0], 5);
+
+    // Switching from one die to two while idle eases both into slots.
+    sim.settleFromCurrent(2, BASE_XS, [quatForFace(2), quatForFace(5)]);
+    advanceUntilIdle(sim);
+    expect(sim.phase).toBe('idle');
+    expect(frontFaceValue(sim.poses[0].quaternion)).toBe(2);
+    expect(frontFaceValue(sim.poses[1].quaternion)).toBe(5);
+    expect(sim.poses[1].position.x).toBeCloseTo(BASE_XS[1], 5);
+  });
+
+  it('re-launches cleanly while the previous roll is still replaying', () => {
+    const sim = launchWithTargets(13, [6]);
+    for (let i = 0; i < 20; i += 1) sim.step(STEP);
+    expect(sim.phase).toBe('replaying');
 
     sim.launch({
       count: 1,
       baseXs: [0, 0],
-      startQuats: [QUARTER_TURN, QUARTER_TURN],
+      startQuats: [{ ...sim.poses[0].quaternion }, IDENTITY],
       strength: 1.2,
       direction: { x: 1, y: 0 },
+      targetQuats: [quatForFace(1)],
     });
-    expect(sim.isTumbling).toBe(true);
+    expect(sim.phase).toBe('replaying');
     expect(sim.rollingElapsedMs).toBe(0);
-    sim.step(STEP);
-    for (let i = 0; i < 40; i += 1) sim.step(STEP);
-
-    // The old target did not leak into the new throw.
-    expect(sim.phase).toBe('tumbling');
-    sim.setTargets([IDENTITY]);
-    expect(sim.phase).toBe('settling');
     advanceUntilIdle(sim);
-    expect(sim.phase).toBe('idle');
-    expectQuat(sim.poses[0].quaternion, IDENTITY);
-    expect(sim.poses[0].position.x).toBeCloseTo(0, 5);
+    expect(frontFaceValue(sim.poses[0].quaternion)).toBe(1);
   });
 });

@@ -640,6 +640,7 @@ export default function App() {
             canUndo={canUndo}
             undoVisible={canUndo}
             rolling={rolling}
+            rollTargetValues={!inOnlineRoom ? local.pendingDice : null}
             rollSeq={rollSeq}
             players={[
               {
